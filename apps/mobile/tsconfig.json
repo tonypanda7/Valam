@@ -1,5 +1,5 @@
 {
   "extends":"expo/tsconfig.base",
   "compilerOptions":{"strict":true},
-  "include":["app","src"]
+  "include":["index.ts","app","src"]
 }

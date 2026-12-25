@@ -13,11 +13,11 @@ Development runs a dedicated PostgreSQL instance on port 55440 with data under `
 
 ## Demo
 
-1. Import → SMS. On the browser paste `examples/alerts.txt` and sync. The phone reads its inbox instead. Sync uses Sarvam credits. For reconciliation demos set both example files’ transaction dates to today; FinFlow’s timestamp rule prefers the receipt date when dates differ by a day or more.
+1. Home → Sync SMS. On the browser paste `examples/alerts.txt` and sync. The phone reads its inbox instead. Sync uses Sarvam credits. For reconciliation demos set both example files’ transaction dates to today; the timestamp rule prefers the receipt date when dates differ by a day or more.
 2. Import `examples/reconciliation.csv` with suffix `4821`. Confirm the possible match for Campus Cafe. One payment matches, one is recovered. Importing again adds zero. Open **Import history & coverage** for balance checks, account names and source deletion.
-3. Open **Campus Cafe**, select **Friend**, confirm reimbursement. ₹2,400 paid − ₹1,800 returned = ₹600 personal spending. Linking attributes the offset to the original expense date. An incoming payment can only offset one expense; own transfers must match in full.
+3. Open **Campus Cafe** → **Edit details & link payments**, select **Friend**, confirm reimbursement. ₹2,400 paid − ₹1,800 returned = ₹600 personal spending. Linking attributes the offset to the original expense date. An incoming payment can only offset one expense; own transfers must match in full.
 4. Ask “all time spending” or “எல்லா செலவுகள்”. The fixtures are dated December 2026. Local English, Tamil and Hindi search supports common spending/income phrases, known merchants, categories and simple periods. Check the applied filters and supporting rows.
-5. **Plan** tracks budgets, bills and goal contributions. Marking a bill paid or contributing to a goal does not create a transaction. Forecast uses an editable opening balance, trailing 30-day net spending excluding Bills, outstanding bills, and a hypothetical purchase. The ±20% range is a scenario, not a confidence interval.
+5. **Budget** tracks bills and goal contributions. **Settings → Spending plan** includes monthly limits and forecasts. Marking a bill paid or contributing to a goal does not create a transaction. Forecast uses an editable opening balance, trailing 30-day net spending excluding Bills, outstanding bills, and a hypothetical purchase. The ±20% range is a scenario, not a confidence interval.
 
 ## Android USB test build
 
@@ -37,7 +37,7 @@ To check inbox sync, open Import → SMS → **Sync bank SMS**. Grant SMS permis
 
 Use distinct last-four account identifiers. CSV files need chronological entries with unique references. See `examples/bank.csv` for headers. Text PDFs support date, narration, debit/credit or signed amount, and optional reference and balance columns. Up to 500 rows per import. Running balances validate transitions after the first row. The password prompt appears only for encrypted documents.
 
-The SMS backend incorporates FinFlow’s SMS sync, extraction prompts, transaction hashes and merchant classification from `0f44256`. Valam connects that code to Drizzle and Sarvam 105B. Android checks up to 2,000 inbox messages over 90 days before sending matching alerts. No account suffix, reference or date is required. The server checks sender/content again and deduplicates by SMS ID and transaction hash. All extraction, single-message retries and classification use Sarvam only.
+Valam uses Drizzle and Sarvam 105B for SMS processing. Android checks up to 2,000 inbox messages over 90 days before sending matching alerts. No account suffix, reference or date is required. The server checks sender/content again and deduplicates by SMS ID and transaction hash. All extraction, single-message retries and classification use Sarvam only.
 
 The browser and iOS accept pasted alerts with the sender ID in brackets, one per line, e.g. `[AD-HDFCBK-S] INR 600.00 debited`.
 

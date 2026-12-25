@@ -1,4 +1,4 @@
-// Adapter for the FinFlow SMS service's persistence calls. No separate database.
+// Adapter for the Valam SMS service's persistence calls. No separate database.
 import { and, eq, inArray, ne, sql } from 'drizzle-orm'
 import { db } from '../accounts'
 import { banks, entries, rules } from '../schema'

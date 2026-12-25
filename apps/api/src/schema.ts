@@ -163,6 +163,8 @@ export const plans = pgTable(
     amount: integer().notNull(),
     due: date(),
     frequency: text(),
+    emoji: text(),
+    description: text(),
     reminder: integer().notNull().default(1),
     completed: boolean().notNull().default(false),
     createdAt: created(),
@@ -170,6 +172,7 @@ export const plans = pgTable(
   (t) => [index().on(t.memberId, t.kind)],
 )
 export const milestones = pgTable('milestones', {
+  note: text(),
   id: uuid().defaultRandom().primaryKey(),
   planId: uuid('plan_id')
     .notNull()

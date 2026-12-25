@@ -95,6 +95,10 @@ try {
   const debit = data.rows.find((r) => r.paise < 0).id,
     credit = data.rows.find((r) => r.paise > 0).id
   const pair = { debit, credit, kind: 'Reimbursement' }
+  await assert.rejects(
+    call('ledger/correct', { id: debit, category: 'OTHER', apply: true }, tokens[1]),
+    /400/,
+  )
   await assert.rejects(call('ledger/link', pair, tokens[1]), /400/)
   await assert.rejects(call('ledger/link', { ...pair, kind: 'Transfer' }), /400/)
   await call('ledger/link', pair)
@@ -133,6 +137,22 @@ try {
   assert.equal(retained.rows.length, 1)
   assert.equal(retained.rows[0].verified, false)
   assert.equal(retained.accounts[0].balance, null)
+  await call('ledger/plan', {
+    action: 'create',
+    kind: 'Bill',
+    name: 'Weekly',
+    amount: 35000,
+    due: '2026-12-29',
+    frequency: 'Weekly',
+  })
+  const weekly = (await call('ledger')).plans.find((p) => p.name === 'Weekly')
+  await call('ledger/plan', { action: 'complete', id: weekly.id })
+  assert.equal((await call('ledger')).plans.find((p) => p.id === weekly.id).due, '2027-01-05')
+  await call('ledger/plan', { action: 'complete', id: goal.id, amount: 10000, note: 'Deposit' })
+  assert.equal(
+    (await call('ledger')).plans.find((p) => p.id === goal.id).contributions[0].note,
+    'Deposit',
+  )
   await assert.rejects(
     call('imports', { kind: 'PDF', account: '4821', data: Buffer.from('not a PDF').toString('base64') }),
     (e) => /400/.test(e.message) && !/password/i.test(e.message),
@@ -156,6 +176,22 @@ try {
       assert.match(preview.rows[0].merchant, /DEMO CAFE.*Food/)
       assert.equal(preview.rows[1].reference, '100000000002')
       assert.equal(preview.rows[1].balance, 940000)
+      await call('imports', {
+        kind: 'PDF',
+        account: '7890',
+        data: readFileSync(file).toString('base64'),
+        confirm: true,
+      })
+      const imported = (await call('ledger')).rows.filter((r) => r.account === '7890')
+      assert.deepEqual(
+        imported.map((r) => r.merchant),
+        ['DEMO FRIEND', 'DEMO CAFE'],
+      )
+      await call('ledger/correct', { id: imported[1].id, category: 'FOOD', apply: false })
+      assert.equal(
+        (await call('ledger')).rows.find((r) => r.id === imported[1].id).classification.needsReview,
+        false,
+      )
     }
   }
   // Reproduce the original truncated batch and first failed single retry.

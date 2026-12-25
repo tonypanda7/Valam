@@ -5,6 +5,7 @@ const origin =
   process.env.EXPO_PUBLIC_API_URL ??
   (__DEV__ ? `http://${Platform.OS === 'android' ? '10.0.2.2' : '127.0.0.1'}:3200` : '')
 export type Profile = {
+  id: string
   settings: { language: string; voice: boolean; ai: boolean; documents: boolean }
   name: string
   email: string
@@ -13,6 +14,9 @@ export type Profile = {
   monthlyLimit: number | null
 }
 export type Entry = {
+  narration?: string
+  smsType?: string
+  classification?: { categorySource: string; needsReview: boolean; reviewReason?: string }
   account?: string
   reference?: string
   note?: string
@@ -29,6 +33,10 @@ export type Entry = {
   recordedAt: string
 }
 export type Goal = {
+  createdAt: string
+  description?: string
+  emoji?: string
+  contributions: { id: string; amount: number; createdAt: string; note?: string }[]
   id: string
   name: string
   kind: string

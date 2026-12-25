@@ -4,7 +4,9 @@ import { z } from 'zod'
 import { current, db } from './accounts'
 import { banks, batches, entries, evidence, links, milestones, plans, rules } from './schema'
 import { day, fail, lock } from './imports'
-import { extractIdentifier } from './sms/classificationServices'
+import { extractIdentifier, UserUpdateCategory } from './sms/classificationServices'
+
+import { counterparty } from './counterparty'
 
 const amount = z
   .int()
@@ -33,6 +35,8 @@ export async function ledger(id: string) {
     const offset = joined.reduce((n, p) => n + p.amount, 0)
     return {
       ...row,
+      merchant: row.source === 'Cash' ? row.merchant : counterparty(row.merchant),
+      narration: row.source === 'Cash' ? undefined : row.merchant,
       day: day(row.recordedAt),
       pairs: joined,
       net: row.paise < 0 && row.smsType !== 'TRANSFER' ? -row.paise - offset : 0,
@@ -66,19 +70,19 @@ export class Ledger {
     const accounts = await db.select().from(banks).where(eq(banks.memberId, id))
     const goals = await db.select().from(plans).where(eq(plans.memberId, id)).orderBy(plans.due)
     const progress = await db
-      .select({
-        planId: milestones.planId,
-        total: sql<number>`sum(${milestones.amount})`.mapWith(Number),
-      })
+      .select({ item: milestones })
       .from(milestones)
       .innerJoin(plans, eq(plans.id, milestones.planId))
       .where(eq(plans.memberId, id))
-      .groupBy(milestones.planId)
+      .orderBy(desc(milestones.createdAt))
     return {
       rows,
       history,
       accounts,
-      plans: goals.map((g) => ({ ...g, saved: progress.find((p) => p.planId === g.id)?.total ?? 0 })),
+      plans: goals.map((g) => {
+        const contributions = progress.map((p) => p.item).filter((p) => p.planId === g.id)
+        return { ...g, contributions, saved: contributions.reduce((sum, p) => sum + p.amount, 0) }
+      }),
       spent: monthly.reduce((n, r) => n + r.net, 0),
       received: monthly.reduce((n, r) => n + r.income, 0),
       gross: monthly.reduce((n, r) => n - Math.min(0, r.paise), 0),
@@ -88,13 +92,68 @@ export class Ledger {
   async cash(@Headers('authorization') auth: string, @Body() body: unknown) {
     const { id: memberId } = await current(auth)
     const data = z
-      .object({ merchant: label, category: label, paise: amount, sourceKey: z.uuid() })
+      .object({
+        merchant: label,
+        category: label,
+        paise: amount,
+        sourceKey: z.uuid(),
+        account: z
+          .string()
+          .regex(/^\d{4}$/)
+          .optional(),
+        note: z.string().max(500).optional(),
+        transfer: z.boolean().optional(),
+      })
       .parse(body)
+    const { transfer, ...fields } = data
+    if (
+      data.account &&
+      !(
+        await db
+          .select()
+          .from(banks)
+          .where(and(eq(banks.memberId, memberId), eq(banks.suffix, data.account)))
+      ).length
+    )
+      fail('Account unavailable.')
     await db
       .insert(entries)
-      .values({ ...data, source: 'Cash', memberId })
+      .values({ ...fields, source: 'Cash', memberId, smsType: transfer ? 'TRANSFER' : null })
       .onConflictDoNothing()
     return { ok: true }
+  }
+  @Post('correct')
+  async correct(@Headers('authorization') auth: string, @Body() body: unknown) {
+    const { id: memberId } = await current(auth)
+    const { id, category, apply } = z
+      .object({ id: z.uuid(), category: label, apply: z.boolean() })
+      .parse(body)
+    const [row] = await db
+      .select()
+      .from(entries)
+      .where(and(eq(entries.memberId, memberId), eq(entries.id, id)))
+    if (!row) fail('Entry unavailable.')
+    return UserUpdateCategory(memberId, category, id, apply)
+  }
+  @Post('remove-bank')
+  async removeBank(@Headers('authorization') auth: string, @Body() body: unknown) {
+    const { id: memberId } = await current(auth)
+    const { suffix } = z.object({ suffix: z.string().regex(/^\d{4}$/) }).parse(body)
+    return db.transaction(async (tx) => {
+      await lock(tx, memberId)
+      if (
+        (
+          await tx
+            .select()
+            .from(entries)
+            .where(and(eq(entries.memberId, memberId), eq(entries.account, suffix)))
+            .limit(1)
+        ).length
+      )
+        fail('Account has transactions.')
+      await tx.delete(banks).where(and(eq(banks.memberId, memberId), eq(banks.suffix, suffix)))
+      return { ok: true }
+    })
   }
   @Post('edit')
   async edit(@Headers('authorization') auth: string, @Body() body: unknown) {
@@ -129,7 +188,11 @@ export class Ledger {
           .update(entries)
           .set({
             ...fields,
-            ...(row.smsId && fields.category !== row.category
+            merchant:
+              row.source !== 'Cash' && fields.merchant === counterparty(row.merchant)
+                ? row.merchant
+                : fields.merchant,
+            ...(fields.category !== row.category
               ? { classification: { categorySource: 'MANUAL', needsReview: false } }
               : {}),
           })
@@ -206,12 +269,19 @@ export class Ledger {
           name: label,
           amount: positive,
           due: z.iso.date().optional(),
-          frequency: z.enum(['Once', 'Monthly']).optional(),
+          frequency: z.enum(['Once', 'Daily', 'Weekly', 'Monthly', 'Yearly']).optional(),
+          emoji: z.string().max(32).optional(),
+          description: z.string().max(500).optional(),
           reminder: z.int().min(0).max(30).optional(),
         }),
         z.object({ action: z.literal('remove'), id: z.uuid() }),
         z.object({ action: z.literal('update'), id: z.uuid(), amount: positive }),
-        z.object({ action: z.literal('complete'), id: z.uuid(), amount: positive.optional() }),
+        z.object({
+          action: z.literal('complete'),
+          id: z.uuid(),
+          amount: positive.optional(),
+          note: z.string().max(500).optional(),
+        }),
       ])
       .parse(body)
     return db.transaction(async (tx) => {
@@ -228,13 +298,15 @@ export class Ledger {
         else if (input.action === 'update')
           await tx.update(plans).set({ amount: input.amount }).where(owned)
         else if (plan.kind === 'Goal' && input.amount)
-          await tx.insert(milestones).values({ planId: plan.id, amount: input.amount })
+          await tx.insert(milestones).values({ planId: plan.id, amount: input.amount, note: input.note })
         else if (plan.kind === 'Bill' && !plan.completed)
           await tx
             .update(plans)
             .set(
-              plan.frequency === 'Monthly'
-                ? { due: sql`(${plans.due}+interval '1 month')::date` }
+              plan.frequency && plan.frequency !== 'Once'
+                ? {
+                    due: sql`(${plans.due}+${({ Daily: '1 day', Weekly: '7 days', Monthly: '1 month', Yearly: '1 year' } as Record<string, string>)[plan.frequency]}::interval)::date`,
+                  }
                 : { completed: true },
             )
             .where(owned)

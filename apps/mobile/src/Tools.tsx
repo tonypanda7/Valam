@@ -1,5 +1,7 @@
-import { useState } from 'react'
-import { View, Pressable, Platform, PermissionsAndroid } from 'react-native'
+import { useState, useEffect } from 'react'
+import { View, Pressable, Platform, PermissionsAndroid, Switch } from 'react-native'
+import * as SecureStore from 'expo-secure-store'
+import { syncPreference, type RawSms } from './hooks/useDailySync'
 import { requireOptionalNativeModule } from 'expo'
 import { randomUUID, digestStringAsync, CryptoDigestAlgorithm } from 'expo-crypto'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -179,9 +181,13 @@ export function Cash({ done, profile }: Done & { profile: Profile }) {
   )
 }
 type Preview = Entry & { match?: string; candidates: Entry[]; reference: string }
-type RawSms = { smsId: string; smsBody: string; sender: string; timeStamp: number }
 type SyncState = { running: boolean; success: number; skipped: number; failed: number }
 function SmsSync({ profile }: { profile: Profile }) {
+  const [daily, setDaily] = useState(false)
+  useEffect(() => {
+    if (Platform.OS === 'android')
+      void SecureStore.getItemAsync(syncPreference(profile.id)).then((v) => setDaily(v === '1'))
+  }, [profile.id])
   const [sms, paste] = useState('')
   const { run, error, pending } = useTask()
   const client = useQueryClient()
@@ -214,8 +220,8 @@ function SmsSync({ profile }: { profile: Profile }) {
   return (
     <>
       <T style={s.sub}>
-        Sync the last 90 days across supported banks. Matching alerts are sent to Valam and processed
-        by Sarvam AI. Transactions are saved automatically.
+        Sync the last 90 days across supported banks. Matching alerts are sent to Valam and processed by
+        Sarvam AI. Transactions are saved automatically.
       </T>
       {job && (
         <View style={[s.card, { marginVertical: 16 }]}>
@@ -228,11 +234,36 @@ function SmsSync({ profile }: { profile: Profile }) {
       )}
       <Note value={error || status.error?.message || ''} />
       {Platform.OS === 'android' ? (
-        <Button
-          label={job?.running ? 'Syncing…' : 'Sync bank SMS'}
-          disabled={!job || pending || job.running}
-          action={() => run(sync)}
-        />
+        <>
+          <Button
+            label={job?.running ? 'Syncing…' : 'Sync bank SMS'}
+            disabled={!job || pending || job.running}
+            action={() => run(sync)}
+          />
+          <View style={[s.between, { marginVertical: 14 }]}>
+            <T style={[s.sub, { flex: 1 }]}>
+              Sync matching alerts with Sarvam when you open Valam after your daily review time.
+            </T>
+            <Switch
+              value={daily}
+              disabled={pending}
+              onValueChange={(value) =>
+                run(async () => {
+                  if (value && !profile.reviewTime)
+                    throw Error('Set your daily review time in Settings first.')
+                  if (
+                    value &&
+                    (await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.READ_SMS)) !==
+                      'granted'
+                  )
+                    throw Error('Allow SMS access for daily sync.')
+                  await SecureStore.setItemAsync(syncPreference(profile.id), value ? '1' : '0')
+                  setDaily(value)
+                })
+              }
+            />
+          </View>
+        </>
       ) : (
         <>
           <Field
@@ -272,9 +303,13 @@ function SmsSync({ profile }: { profile: Profile }) {
     </>
   )
 }
-export function Statement({ done, profile }: Done & { profile: Profile }) {
+export function Statement({
+  done,
+  profile,
+  initial = 'CSV',
+}: Done & { profile: Profile; initial?: string }) {
   const [account, change] = useState(''),
-    [kind, mode] = useState('CSV'),
+    [kind, mode] = useState(initial),
     [locked, setLocked] = useState(''),
     [password, unlock] = useState('')
   const [preview, set] = useState<{ rows: Preview[]; data: string; kind: string }>(),

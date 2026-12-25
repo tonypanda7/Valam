@@ -288,6 +288,9 @@ export function Detail({ data, row, done }: Data & { row: Entry; done: (message:
           action={() => link(p.debit, p.credit, 'Unlink')}
         />
       ))}
+      {row.narration && row.narration !== row.merchant && (
+        <T style={s.sub}>Bank narration · {row.narration}</T>
+      )}
       <Field label="Description" value={merchant} onChangeText={name} />
       {row.source === 'Cash' && (
         <Field label="Amount in rupees" keyboardType="decimal-pad" value={value} onChangeText={amount} />

@@ -1,3 +1,4 @@
+import { counterparty } from './counterparty'
 import { BadRequestException, Body, Controller, Headers, Post } from '@nestjs/common'
 import { and, eq, sql, desc, inArray } from 'drizzle-orm'
 import { createCipheriv, randomBytes, createDecipheriv } from 'node:crypto'
@@ -157,7 +158,9 @@ export class Imports {
         .orderBy(desc(batches.last), desc(batches.createdAt))
       const sources = await tx.select().from(evidence).where(eq(evidence.memberId, memberId))
       const keep = new Map(sources.map((s) => [s.entryId, s]))
-      const orphaned = bankRows.filter((e) => !e.smsId && !keep.has(e.id)).map((e) => e.id)
+      const orphaned = bankRows
+        .filter((e) => e.source === 'Statement' && !keep.has(e.id))
+        .map((e) => e.id)
       if (orphaned.length)
         await tx.delete(entries).where(and(eq(entries.memberId, memberId), inArray(entries.id, orphaned)))
       for (const row of bankRows) {
@@ -235,7 +238,11 @@ export class Imports {
       const used = new Set<string>()
       const rows = records.map((row) => {
         row.category =
-          categories.find((c) => c.merchant === row.merchant.toLowerCase())?.category ?? row.category
+          categories.find(
+            (c) =>
+              c.merchant === row.merchant.toLowerCase() ||
+              c.merchant.toLowerCase() === counterparty(row.merchant).toLowerCase(),
+          )?.category ?? row.category
         const exact = byKey.get(row.sourceKey)
         if (
           exact &&

@@ -1,3 +1,4 @@
+import { counterparty } from '../counterparty'
 import prisma from './storage'
 import type { Category, CategorySource, IdentifierType } from './storage'
 import { classifySarvam } from './sarvamService'
@@ -125,18 +126,14 @@ export const UserUpdateCategory = async (
       reviewReason: null,
     },
   })
-  const identifier = extractIdentifier(transaction.description)
+  const identifier = extractIdentifier(counterparty(transaction.description))
   const identifierCategory = upiCategoryIdentifier(identifier)
 
   await upsertUserTable(userId, identifier, identifierCategory, category, 'MANUAL')
 
-  if (!ApplyToAll) return { updated: 1 }
-
-  BulkUpdate(userId, identifier, transactionId, category).catch((err) =>
-    console.error('[Classification] Bulk update failed:', err.message),
-  )
-
-  return { updated: 1 }
+  if (!ApplyToAll || !identifier) return { updated: 1 }
+  const { count } = await BulkUpdate(userId, identifier, transactionId, category)
+  return { updated: 1 + count }
 }
 
 export const BulkUpdate = async (
@@ -161,6 +158,7 @@ export const BulkUpdate = async (
   })
 
   console.log(`[Classification] Bulk updated ${result.count} transactions → ${newCategory}`)
+  return result
 }
 
 const upsertUserTable = async (

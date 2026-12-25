@@ -1,176 +1,44 @@
 import { useState, useEffect, useRef } from 'react'
 import {
   View,
-  Pressable,
+  Modal,
   ScrollView,
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   BackHandler,
 } from 'react-native'
-import {
-  AudioLines,
-  ChartNoAxesColumn,
-  House,
-  ReceiptText,
-  Clock,
-  FileUp,
-  Plus,
-  LogOut,
-  Mic,
-} from 'lucide-react-native'
-import Svg, { Path, Defs, LinearGradient, Stop, Circle } from 'react-native-svg'
+import { Clock, FileUp, Plus, LogOut } from 'lucide-react-native'
+import { SafeAreaView } from 'react-native-safe-area-context'
+import { SessionContext } from '../src/hooks/useauth'
+import { useDailySync } from '../src/hooks/useDailySync'
+import { Navigation } from '../src/navigation'
+import { ThemeProvider } from '../src/theme/ThemeContext'
+import { pending } from '../src/services/api'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { displayTime, Profile, request, Summary, money } from '../src/data'
+import { displayTime, Profile, request, Summary } from '../src/data'
 import { readToken, saveToken, remind, billAlerts } from '../src/device'
-import { Brand, Button, colors, Dot, Header, Item, Link, s, T, type } from '../src/ui'
+import { Brand, Button, colors, Header, Item, Link, s, T } from '../src/ui'
 import { ReviewClock } from '../src/ReviewClock'
 import { Welcome } from '../src/Welcome'
-import { Activity, Cash, Rows, Statement } from '../src/Tools'
+import { Activity, Cash, Statement } from '../src/Tools'
 import { Plan, Preferences, Coverage, Detail, Insights } from '../src/Screens'
 import type { Entry } from '../src/data'
 
-const tabs = ['Home', 'Activity', 'Ask', 'Plan'] as const
 type Page =
-  | (typeof tabs)[number]
+  | 'Home'
+  | 'Ask'
+  | 'Plan'
+  | 'Search'
   | 'Daily review'
   | 'Profile'
   | 'Import'
+  | 'SMS'
   | 'Add cash'
   | 'Set up'
   | 'Entry'
   | 'Import history'
   | 'Insights'
-type Go = (page: Page) => void
-function Trend({ rows }: { rows: Summary['rows'] }) {
-  const dates = Array.from({ length: 7 }, (_, i) => new Date(Date.now() - (6 - i) * 86400000))
-  const day = (d: Date) => d.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' })
-  const values = dates.map((d) =>
-    rows.filter((r) => day(new Date(r.recordedAt)) === day(d)).reduce((n, r) => n + r.net, 0),
-  )
-  const peak = Math.max(1, ...values)
-  const y = (v: number) => 80 - (66 * v) / peak
-  const path = values.map((v, i) => `${i ? 'L' : 'M'}${5 + i * 50} ${y(v)}`).join(' ')
-  return (
-    <View style={{ marginVertical: 15 }}>
-      <Svg height={88} width="100%" viewBox="0 0 310 88" preserveAspectRatio="none">
-        <Defs>
-          <LinearGradient id="fade" x1="0" x2="0" y1="0" y2="1">
-            <Stop offset="0" stopColor="#86cbaa" stopOpacity=".6" />
-            <Stop offset="1" stopColor="#86cbaa" stopOpacity=".02" />
-          </LinearGradient>
-        </Defs>
-        {[16, 48, 80].map((n) => (
-          <Path key={n} d={`M0 ${n}h310`} stroke="#c1cec4" strokeDasharray="3 4" />
-        ))}
-        <Path d={`${path} L305 88 H5 Z`} fill="url(#fade)" />
-        <Path d={path} stroke="#20795d" strokeWidth="2.5" strokeLinejoin="round" fill="none" />
-        <Circle cx={305} cy={y(values[6])} r={4} stroke={colors.ink} fill="#e89054" />
-      </Svg>
-      <View style={s.between}>
-        {dates.map((d) => (
-          <T key={+d} style={[s.sub, { fontSize: 11 }]}>
-            {d.toLocaleDateString('en-IN', { weekday: 'narrow', timeZone: 'Asia/Kolkata' })}
-          </T>
-        ))}
-      </View>
-    </View>
-  )
-}
-function Dashboard({
-  profile,
-  data,
-  go,
-  open,
-}: {
-  profile: Profile
-  data: Summary
-  go: Go
-  open: (r: Entry) => void
-}) {
-  return (
-    <>
-      <View style={[s.between, { marginBottom: 26 }]}>
-        <Brand />
-        <View style={s.row}>
-          <Dot icon={Clock} label="Daily review" onPress={() => go('Daily review')} />
-          <Pressable
-            accessibilityLabel="Profile"
-            onPress={() => go('Profile')}
-            style={[s.circle, { backgroundColor: colors.pine }]}
-          >
-            <T style={[s.bold, { color: 'white' }]}>
-              {profile.name
-                .split(/\s+/)
-                .slice(0, 2)
-                .map((p) => p[0])
-                .join('')
-                .toUpperCase()}
-            </T>
-          </Pressable>
-        </View>
-      </View>
-      <View style={s.between}>
-        <T style={s.bold}>Spending this month</T>
-        <Link label="Insights →" action={() => go('Insights')} />
-      </View>
-      <T style={s.amount}>{money(data.spent)}</T>
-      <T style={{ color: colors.green, fontSize: 14 }}>↳ {money(data.received)} received</T>
-      {data.gross > data.spent && (
-        <T style={s.sub}>
-          {money(data.gross)} paid − {money(data.gross - data.spent)} linked
-        </T>
-      )}
-      <Trend rows={data.rows} />
-      <Pressable style={[s.button, { paddingHorizontal: 18 }]} onPress={() => go('Ask')}>
-        <Mic size={20} color="white" />
-        <T style={[s.bold, { color: 'white', flex: 1 }]}>Ask Valam</T>
-        <View style={{ flexDirection: 'row', gap: 3, alignItems: 'center' }}>
-          {Array.from({ length: 19 }, (_, i) => (
-            <View
-              key={i}
-              style={{
-                backgroundColor: 'white',
-                height: 5 + Math.abs(Math.sin(i * 4)) * Math.sin((i * Math.PI) / 19) * 19,
-                width: 2,
-                borderRadius: 1,
-              }}
-            />
-          ))}
-        </View>
-      </Pressable>
-      <View style={[s.row, { marginTop: 12 }]}>
-        {(['Import', 'Add cash'] as const).map((p, i) => (
-          <Pressable
-            key={p}
-            onPress={() => go(p)}
-            style={[
-              s.row,
-              {
-                borderColor: colors.line,
-                borderWidth: 1,
-                borderRadius: 18,
-                justifyContent: 'center',
-                height: 45,
-                flex: i ? 1 : 1.85,
-              },
-            ]}
-          >
-            {i ? <Plus size={17} color={colors.ink} /> : <FileUp size={17} color={colors.ink} />}
-            <T style={[s.bold, { fontSize: 14 }]}>{i ? 'Cash' : 'Import statement'}</T>
-          </Pressable>
-        ))}
-      </View>
-      <View style={[s.between, { marginTop: 12 }]}>
-        <T style={{ fontFamily: type.serif, fontSize: 21 }}>Recent activity</T>
-        <Link label="See all" action={() => go('Activity')} />
-      </View>
-      <Rows rows={data.rows.slice(0, 3)} open={open} />
-      <Link label="Import history & coverage" action={() => go('Import history')} />
-    </>
-  )
-}
-
 export default function Index() {
   const client = useQueryClient()
   const [page, go] = useState<Page>('Home')
@@ -186,6 +54,7 @@ export default function Index() {
     queryFn: async () => ((await readToken()) ? request<Profile>('account') : null),
   })
   const profile = user.data
+  useDailySync(profile)
   useEffect(() => {
     if (!profile?.onboardedAt) return
     void remind(profile.reviewTime).catch((e) => tell(e.message))
@@ -193,9 +62,7 @@ export default function Index() {
   const syncing = useQuery({
     queryKey: ['sms-status', profile?.email],
     queryFn: () =>
-      request<{ running: boolean; success: number; skipped: number; failed: number }>(
-        'sms/status',
-      ),
+      request<{ running: boolean; success: number; skipped: number; failed: number }>('sms/status'),
     enabled: !!profile && page === 'Home',
     refetchInterval: (q) => (q.state.data?.running ? 5000 : false),
   })
@@ -225,7 +92,7 @@ export default function Index() {
     void billAlerts(ledger.data.plans).catch((e) => tell(e.message))
   }, [profile?.email, ledger.data])
   function back() {
-    go(active === 'Daily review' && profile?.onboardedAt ? 'Profile' : 'Home')
+    go('Home')
   }
   useEffect(() => {
     scroll.current?.scrollTo({ y: 0, animated: false })
@@ -327,12 +194,12 @@ export default function Index() {
           <Preferences profile={profile} save={(p) => updated(p, 'Preferences saved.')} logout={logout} />
         </>
       )
-    if (active === 'Import' || active === 'Add cash')
+    if (active === 'Import' || active === 'SMS' || active === 'Add cash')
       return (
         <>
           <Header name={active} back={back} />
-          {active === 'Import' ? (
-            <Statement profile={profile} done={saved} />
+          {active !== 'Add cash' ? (
+            <Statement initial={active === 'SMS' ? 'SMS' : 'CSV'} profile={profile} done={saved} />
           ) : (
             <Cash profile={profile} done={saved} />
           )}
@@ -340,7 +207,7 @@ export default function Index() {
       )
     if (ledger.error) return <Link label="Couldn’t load entries. Retry" action={() => ledger.refetch()} />
     if (!ledger.data) return <ActivityIndicator color={colors.pine} />
-    if (active === 'Home') return <Dashboard profile={profile} data={ledger.data} go={go} open={open} />
+    if (active === 'Home') return null
     if (active === 'Import history')
       return (
         <>
@@ -364,7 +231,7 @@ export default function Index() {
       const row = ledger.data.rows.find((r) => r.id === selection)
       return (
         <>
-          <Header name="Transaction" back={() => go('Activity')} />
+          <Header name="Transaction" back={back} />
           {row && <Detail row={row} data={ledger.data} done={saved} />}
         </>
       )
@@ -385,7 +252,7 @@ export default function Index() {
       <Activity key={active} data={ledger.data} profile={profile} open={open} ask={active === 'Ask'} />
     )
   }
-  return (
+  const panel = (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView
         ref={scroll}
@@ -398,38 +265,42 @@ export default function Index() {
             <T>{notice}</T>
           </View>
         )}
+        {['Plan', 'Ask', 'Search'].includes(active) && <Header name="Valam" back={back} />}
         {render()}
       </ScrollView>
-      {!!profile?.onboardedAt && tabs.some((t) => t === active) && (
-        <View
-          style={[
-            s.between,
-            {
-              borderTopColor: colors.line,
-              borderTopWidth: 1,
-              paddingHorizontal: 22,
-              paddingVertical: 11,
-            },
-          ]}
-        >
-          {tabs.map((name, i) => {
-            const Icon = [House, ReceiptText, AudioLines, ChartNoAxesColumn][i]
-            const color = active === name ? colors.pine : colors.muted
-            return (
-              <Pressable
-                key={name}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: active === name }}
-                onPress={() => go(name)}
-                style={{ alignItems: 'center', width: 60, gap: 4 }}
-              >
-                <Icon size={22} color={color} strokeWidth={active === name ? 2.6 : 1.8} />
-                <T style={[s.bold, { color, fontSize: 11 }]}>{name}</T>
-              </Pressable>
-            )
-          })}
-        </View>
-      )}
     </KeyboardAvoidingView>
+  )
+  if (!profile?.onboardedAt) return <SafeAreaView style={{ flex: 1 }}>{panel}</SafeAreaView>
+  return (
+    <SessionContext.Provider
+      value={{
+        user: { ...profile, dailyReviewTime: profile.reviewTime },
+        signOut: logout,
+        tools: go,
+        edit: (id) => {
+          select(id)
+          go('Entry')
+        },
+        pending: ledger.data?.rows.filter(pending).length ?? 0,
+        revision: ledger.dataUpdatedAt,
+      }}
+    >
+      <ThemeProvider>
+        <Navigation />
+        {active !== 'Home' && (
+          <Modal visible animationType="slide" onRequestClose={back}>
+            <SafeAreaView style={{ flex: 1, backgroundColor: colors.paper }}>{panel}</SafeAreaView>
+          </Modal>
+        )}
+        {active === 'Home' && !!notice && (
+          <View
+            pointerEvents="none"
+            style={[s.card, { position: 'absolute', top: 35, left: 20, right: 20 }]}
+          >
+            <T>{notice}</T>
+          </View>
+        )}
+      </ThemeProvider>
+    </SessionContext.Provider>
   )
 }
