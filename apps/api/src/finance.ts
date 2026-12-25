@@ -83,7 +83,7 @@ export class Finance {
             name === 'date'
               ? 'Posting date YYYY-MM-DD'
               : name === 'debit' || name === 'credit'
-                ? `${name} in INR; use 0 if blank`
+                ? `${name} in INR as printed. Preserve a printed dash as "-", never infer a zero.`
                 : name,
         },
       ]),
@@ -117,15 +117,22 @@ export class Finance {
         const { result, annotations, usage } = await sarvam(path + '/results')
         if (usage?.pages_failed || !Array.isArray(result?.rows) || !result.rows.length)
           fail('Incomplete extraction. Use CSV.')
-        const rows = result.rows.map((row: Record<string, string>, i: number) =>
+        const rows = result.rows.map((row: Record<string, string | null>, i: number) =>
           fields
             .map((key) => {
-              if (!(annotations?.rows?.[i]?.[key]?.confidence >= 0.9) || row[key] == null)
+              if (!(annotations?.rows?.[i]?.[key]?.confidence >= 0.9))
                 fail('Low-confidence document. Use CSV.')
+              if (
+                (key === 'debit' || key === 'credit') &&
+                (row[key] === null || /^[-–—]$/.test(String(row[key]).trim()))
+              )
+                return '""'
+              if (row[key] == null) fail('Incomplete extraction. Use CSV.')
               return '"' + String(row[key]).replaceAll('"', '""') + '"'
             })
             .join(','),
         )
+        // The import preview validates one nonzero side per payment and running balances.
         return { csv: [fields.join(','), ...rows].join('\n') }
       }
       if (['failed', 'rejected', 'partially_completed'].includes(status))
