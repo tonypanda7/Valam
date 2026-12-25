@@ -137,7 +137,12 @@ try {
     call('imports', { kind: 'PDF', account: '4821', data: Buffer.from('not a PDF').toString('base64') }),
     (e) => /400/.test(e.message) && !/password/i.test(e.message),
   )
-  for (const file of [new URL('../examples/statement.pdf',import.meta.url),process.env.TEST_PDF].filter(Boolean)) {
+  const branch = new URL('../examples/branch-layout.pdf', import.meta.url)
+  for (const file of [
+    new URL('../examples/statement.pdf', import.meta.url),
+    branch,
+    process.env.TEST_PDF,
+  ].filter(Boolean)) {
     const preview = await call(
       'imports',
       { account: '4821', kind: 'PDF', data: readFileSync(file).toString('base64') },
@@ -147,7 +152,44 @@ try {
       preview.rows.map((r) => r.paise),
       [-240000, 180000],
     )
+    if (file === branch) {
+      assert.match(preview.rows[0].merchant, /DEMO CAFE.*Food/)
+      assert.equal(preview.rows[1].reference, '100000000002')
+      assert.equal(preview.rows[1].balance, 940000)
+    }
   }
+  // Reproduce the original truncated batch and first failed single retry.
+  // Only that alert may fail; all other batches must still be processed.
+  const alerts = Array.from({ length: 134 }, (_, i) => ({
+    smsId: String(i + 1),
+    sender: 'AD-CANBNK-S',
+    timeStamp: Date.now(),
+    smsBody: `INR ${i + 1} debited`,
+  }))
+  const transaction = (id) => ({
+    id,
+    type: 'EXPENSE',
+    description: String(id),
+    amount: Number(id) * 100,
+    accountNumber: '4821',
+  })
+  finance.sarvam = async (_path, req) => {
+    const prompt = req.messages[0].content
+    const ids = [...prompt.matchAll(/\(id: (\d+), sender:/g)].map((m) => m[1])
+    if (ids.includes('1') || prompt.includes('SMS: INR 1 debited'))
+      return { choices: [{ finish_reason: 'length', message: { content: null } }] }
+    const result = ids.length ? { results: ids.map(transaction) } : transaction('2')
+    return { choices: [{ message: { content: JSON.stringify(result) } }] }
+  }
+  const second = (await call('account', undefined, tokens[1])).id
+  const partial = await syncSmsForUser(second, alerts)
+  assert.deepEqual([partial.success, partial.failed, partial.skipped], [133, 1, 0])
+  assert.equal((await call('ledger', undefined, tokens[1])).rows.length, 133)
+  finance.sarvam = async () => ({
+    choices: [{ message: { content: JSON.stringify({ results: [transaction('1')] }) } }],
+  })
+  const retry = await syncSmsForUser(second, alerts)
+  assert.deepEqual([retry.success, retry.failed, retry.skipped], [1, 0, 133])
   console.log('PASS reconciliation, isolation, linked spending, multilingual totals, plans and forecast')
 } finally {
   for (const token of tokens) await call('account', undefined, token, 'DELETE')

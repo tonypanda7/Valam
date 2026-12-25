@@ -85,6 +85,11 @@ export default {
       where: { id: string }
       data: { balance?: number; lastSyncedAt: Date; accountNumber?: string }
     }) {
+      // A timestamp-only sync has no corresponding bank fields in Valam.
+      if (data.balance == null && !data.accountNumber) {
+        const [row] = await db.select().from(banks).where(eq(banks.id, where.id))
+        return account(row)
+      }
       const [row] = await db
         .update(banks)
         .set({

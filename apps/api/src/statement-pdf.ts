@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common'
 import { createHash } from 'node:crypto'
+import { dirname, sep } from 'node:path'
 import { z } from 'zod'
 
 type Cell = { x: number; end: number; text: string }
@@ -93,7 +94,7 @@ function finish(records: RecordLine[]) {
     const ref =
       rawRef && !/^[-–—0]+$/.test(rawRef)
         ? rawRef
-        : description.match(/(?:UPI|UTR|RRN|IMPS|REF)[\s:/-]*(\d{10,18})\b/i)?.[1]
+        : description.match(/(?:UPI(?:\/P2[AMP])?|UTR|RRN|IMPS|REF)[\s:/-]*(\d{10,18})\b/i)?.[1]
     const key =
       ref ||
       'PDF-' +
@@ -125,17 +126,110 @@ function finish(records: RecordLine[]) {
     error('The extracted amounts do not match the PDF running balances. Check the statement or try CSV.')
   return rows
 }
+
+// "Tran Date / Chq No / Particulars / Debit / Credit / Balance / Init. Br"
+// uses right-aligned numbers and bottom-aligned dates. The first line of a
+// wrapped narration precedes its date, even across page boundaries.
+function branchTable() {
+  let columns: Layout | undefined
+  let branchX = 0,
+    opening: number | undefined,
+    closing: number | undefined
+  let narration: string[] = []
+  let totals: number[] | undefined
+  const rows: RecordLine[] = []
+  const cents = (s: string) => Math.round(Number(money(s)) * 100)
+  function read(cells: Cell[], layout?: Layout) {
+    const branch = cells.find((c) => /^init\.?(?:\s*br\.?)?$/i.test(c.text))
+    if (
+      branch &&
+      layout &&
+      ['reference', 'merchant', 'debit', 'credit', 'balance'].every((k) =>
+        layout.some((h) => h.key === k),
+      )
+    ) {
+      columns = layout
+      branchX = branch.x
+      return true
+    }
+    if (!columns) return false
+    if (closing !== undefined) return true
+    const col = (k: Column) => columns!.find((c) => c.key === k)!
+    const start = col('reference').end + 2
+    const end = col('debit').x - (col('credit').x - col('debit').x) * 0.32
+    const text = cells
+      .filter((c) => c.x >= start && c.x < end)
+      .map((c) => c.text)
+      .join(' ')
+    const amounts = cells.filter((c) => c.x >= end && c.x < branchX - 4 && /^[\d,]+\.\d\d$/.test(c.text))
+    if (/^opening balance/i.test(text) && amounts.length === 1) {
+      opening = cents(amounts[0].text)
+      return true
+    }
+    if (/^closing balance/i.test(text) && amounts.length === 1) {
+      closing = cents(amounts[0].text)
+      return true
+    }
+    if (/^(?:transaction\s+)?totals?/i.test(text) && amounts.length === 2) {
+      totals = amounts.map((c) => cents(c.text))
+      return true
+    }
+    const date = cells.find((c) => c.x < col('reference').x && datePattern.test(c.text))
+    if (!date) {
+      if (text && !amounts.length && cells[0].x >= start) narration.push(text)
+      return true
+    }
+    if (amounts.length !== 2) error(`Missing amount or balance at PDF transaction ${rows.length + 1}.`)
+    const [amount, balance] = amounts
+    const debit = amount.end < col('credit').x
+    const reference = cells.find((c) => c.x >= col('reference').x - 4 && c.x < start)?.text
+    rows.push({
+      date: date.text,
+      merchant: [...narration, text].join(' ').trim(),
+      reference,
+      debit: debit ? amount.text : '',
+      credit: debit ? '' : amount.text,
+      balance: balance.text,
+    })
+    narration = []
+    return true
+  }
+  function verify() {
+    if (!columns) return
+    if (!rows.length) error('No transaction rows found in the branch statement.')
+    const first = rows[0]
+    if (
+      opening !== undefined &&
+      opening + cents(first.credit!) - cents(first.debit!) !== cents(first.balance!)
+    )
+      error('The first payment does not reconcile with the opening balance.')
+    if (closing !== undefined && closing !== cents(rows.at(-1)!.balance!))
+      error('The last payment does not reconcile with the closing balance.')
+    if (
+      totals &&
+      (['debit', 'credit'] as const).some(
+        (key, i) => rows.reduce((sum, r) => sum + cents(r[key]!), 0) !== totals![i],
+      )
+    )
+      error('Statement debit or credit totals do not reconcile.')
+    return rows
+  }
+  return { read, verify }
+}
 export async function pdf(data: string, password?: string) {
   const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs')
   const task = getDocument({
     data: new Uint8Array(Buffer.from(data, 'base64')),
     password: password || undefined,
     useSystemFonts: false,
+    standardFontDataUrl:
+      dirname(require.resolve('pdfjs-dist/standard_fonts/LiberationSans-Regular.ttf')) + sep,
   })
   try {
     const doc = await task.promise
     if (doc.numPages > 100) error('Choose a statement of up to 100 pages.')
     const records: RecordLine[] = []
+    const branch = branchTable()
     let layout: Layout | undefined,
       hasText = false,
       active: RecordLine | undefined
@@ -158,6 +252,7 @@ export async function pdf(data: string, password?: string) {
         cells.sort((a, b) => a.x - b.x)
         const text = cells.map((c) => c.text).join(' ')
         const columns = header(cells)
+        if (branch.read(cells, columns)) continue
         if (columns) {
           layout = columns
           active = undefined
@@ -205,9 +300,10 @@ export async function pdf(data: string, password?: string) {
       }
       page.cleanup()
     }
-    if (!hasText || !records.length)
+    const extracted = branch.verify() ?? records
+    if (!hasText || !extracted.length)
       error('No bank transaction table found. Try the bank CSV or use Vision for a scan.')
-    return finish(records)
+    return finish(extracted)
   } catch (e) {
     if (e instanceof BadRequestException) throw e
     if (e instanceof Error && e.name === 'PasswordException')

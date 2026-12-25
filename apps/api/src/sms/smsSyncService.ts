@@ -146,12 +146,10 @@ export const syncSmsForUser = async (userId: string, messages: RawSms[]) => {
   const classifications: Promise<void>[] = []
 
   try {
-    await concurrentSarvamCall(
+    const processed = await concurrentSarvamCall(
       newSms.map((m) => ({ id: m.smsId, body: m.smsBody, sender: m.sender })),
       async (parsed) => {
         for (const [smsId, transaction] of parsed) {
-          const sms = newSms.find((m) => m.smsId === smsId)
-
           if (!transaction) {
             result.skipped++
             console.log(`[SmsSync] SMS ${smsId} not identified as a transaction`)
@@ -281,6 +279,7 @@ export const syncSmsForUser = async (userId: string, messages: RawSms[]) => {
         }
       },
     )
+    result.failed += newSms.filter((m) => !processed.has(m.smsId)).length
   } catch (err: any) {
     result.failed = messages.length - result.skipped - result.success
     result.errors.push(`Sarvam batch failed: ${err.message}`)

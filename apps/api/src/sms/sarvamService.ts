@@ -168,7 +168,11 @@ export const IsTransactionResult = (
 }
 
 const is_response_valid = (parsed: any): ParesedTransaction | null => {
+  if (!parsed || typeof parsed !== 'object') throw Error('Missing transaction result')
   if (IsTransactionResult(parsed)) return null
+  if (!parsed.description?.trim?.() && ['EXPENSE', 'INCOME'].includes(parsed.type)) {
+    parsed = { ...parsed, description: parsed.type === 'INCOME' ? 'Credit' : 'Debit' }
+  }
 
   if (
     typeof parsed.amount !== 'number' ||
@@ -176,8 +180,7 @@ const is_response_valid = (parsed: any): ParesedTransaction | null => {
     typeof parsed.description !== 'string' ||
     !parsed.description.trim()
   ) {
-    console.warn('Sarvam returned incomplete data')
-    return null
+    throw Error('Incomplete transaction result')
   }
   if (parsed.amount < 100 || parsed.amount > 5000000000) {
     console.warn('Invalid amount from Sarvam')
@@ -198,15 +201,17 @@ const is_response_valid = (parsed: any): ParesedTransaction | null => {
   }
 }
 
-async function callSarvam(prompt: string, maxTokens: number) {
+async function callSarvam(prompt: string) {
   const raw = await sarvam('v2/chat/completions', {
     model: 'sarvam-105b',
     reasoning_effort: 'low',
     temperature: 0,
-    // Sarvam counts reasoning tokens against the completion budget.
-    max_tokens: maxTokens + 2048,
+    response_format: { type: 'json_object' },
+    // The previous 2,648-token limit could be exhausted before any JSON was emitted.
+    max_tokens: 8192,
     messages: [{ role: 'user', content: prompt }],
   })
+  if (raw.choices?.[0]?.finish_reason === 'length') throw Error('Sarvam completion limit reached')
   const text = raw.choices?.[0]?.message?.content?.trim()
   if (!text) throw Error('Empty response from Sarvam')
   try {
@@ -223,7 +228,7 @@ export const single_prompt_call = async (
   const sanitized = sanitizeEmailBody(body)
   const prompt = SinglePrompt(sender, sanitized)
   try {
-    const parsed = await callSarvam(prompt, 200)
+    const parsed = await callSarvam(prompt)
     const validated_response = is_response_valid(parsed)
     if (validated_response === null) {
       return null
@@ -235,32 +240,37 @@ export const single_prompt_call = async (
   }
 }
 
-export const chunk_prompt_call = async (
-  sms: SmsInput[],
-): Promise<Map<string, ParesedTransaction | null>> => {
+type Parsed = Map<string, ParesedTransaction | null>
+function configurationError(e: unknown) {
+  return e instanceof Error && /Sarvam returned (401|402|403|404)|Set SARVAM_API_KEY/.test(e.message)
+}
+export const chunk_prompt_call = async (sms: SmsInput[]): Promise<Parsed> => {
   const prompt = chunkPrompt(sms)
   const results = new Map<string, ParesedTransaction | null>()
   try {
-    const parsed = await callSarvam(prompt, 600)
+    const parsed = await callSarvam(prompt)
     const items = Array.isArray(parsed) ? parsed : parsed.results
     if (!Array.isArray(items)) throw new Error('Response is not array')
-    items.forEach((item: any) => {
-      if (item.isTransaction === false) {
-        results.set(String(item.id), null)
-      } else {
-        const validated = is_response_valid(item)
-        results.set(String(item.id), validated)
-      }
-    })
-    if (sms.some((m) => !results.has(m.id)) || results.size !== sms.length)
-      throw Error('Incomplete SMS batch')
-  } catch (err: any) {
-    console.warn(`Chunk failed, falling back to single:`, err.message)
-
-    results.clear()
     for (const s of sms) {
-      const result = await single_prompt_call(s.sender, s.body)
-      results.set(s.id, result)
+      const matches = items.filter((item: { id?: unknown }) => String(item?.id) === s.id)
+      if (matches.length !== 1) continue
+      try {
+        results.set(s.id, is_response_valid(matches[0]))
+      } catch {
+        /* Retry just this alert below. */
+      }
+    }
+  } catch (err: any) {
+    if (configurationError(err)) throw err
+    console.warn(`Chunk failed, falling back to single:`, err.message)
+  }
+  // A null value means a confirmed non-transaction. Missing IDs are retryable failures.
+  for (const s of sms) {
+    if (results.has(s.id)) continue
+    try {
+      results.set(s.id, await single_prompt_call(s.sender, s.body))
+    } catch (err) {
+      if (configurationError(err)) throw err
     }
   }
 
@@ -358,7 +368,7 @@ export const classifySarvam = async (
     Transaction: "${sanitizeEmailBody(description)}"
     `
   try {
-    const result = await callSarvam(categoryPrompt, 25)
+    const result = await callSarvam(categoryPrompt)
     if (!result || !validCategories.includes(result.category)) {
       return null
     }
