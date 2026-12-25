@@ -19,6 +19,20 @@ Development runs a dedicated PostgreSQL instance on port 55440 with data under `
 4. Ask “all time spending” or “எல்லா செலவுகள்”. The fixtures are dated December 2026. Local English, Tamil and Hindi search supports common spending/income phrases, known merchants, categories and simple periods. Check the applied filters and supporting rows.
 5. **Plan** tracks budgets, bills and goal contributions. Marking a bill paid or contributing to a goal does not create a transaction. Forecast uses an editable opening balance, trailing 30-day net spending excluding Bills, outstanding bills, and a hypothetical purchase. The ±20% range is a scenario, not a confidence interval.
 
+## Android USB test build
+
+Use JDK 17 and Android SDK 36 with platform-tools, NDK 27.1.12297006 and CMake 3.22.1. Set `JAVA_HOME` and `ANDROID_HOME` if needed. From the repo root:
+
+```sh
+npm run apk:usb
+# Keep npm run dev running in a separate terminal.
+npm run install:usb
+```
+
+This builds a debug-key-signed test APK with a bundled JS app for arm64 phones. Set `VALAM_ABI=arm64-v8a,x86_64` to include an emulator. The app uses `adb reverse` to reach the computer’s API on port 3200. USB debugging must be authorized. After reconnecting, restore the tunnel with `adb reverse tcp:3200 tcp:3200`. Set `ANDROID_SERIAL` if multiple devices are attached.
+
+To check inbox sync, open Import → SMS, enter a supported account suffix and tap **Read recent bank alerts**. Check the permission prompt, review the filtered text, then preview and confirm. Repeat the import and verify zero new entries. Use a test account; only confirm records you want stored on the local server.
+
 ## Import contracts
 
 Use distinct last-four account identifiers. Each file must contain 1–500 chronological entries with unique references. See `examples/bank.csv` for headers. Text PDFs need one row per line with the same six columns and `-` for an empty debit or credit. Running balances validate transitions after the first row.

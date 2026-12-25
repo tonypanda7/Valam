@@ -5,6 +5,8 @@
     "setup": "npm ci --prefix apps/api && npm ci --prefix apps/mobile",
     "dev": "node apps/api/dev.mjs",
     "web": "npm run dev",
+    "apk:usb": "bash apps/mobile/scripts/usb-apk.sh",
+    "install:usb": "bash apps/mobile/scripts/install-usb.sh",
     "test": "node test/ledger.mjs",
     "check": "npm run build --prefix apps/api && npm run check --prefix apps/mobile"
   }

@@ -9,6 +9,7 @@
     "android": { "package": "in.tonypanda.valamledger", "permissions": ["android.permission.READ_SMS"] },
     "ios": { "bundleIdentifier": "in.tonypanda.valamledger" },
     "plugins": [
+      "./plugins/usb-preview",
       "expo-router",
       "expo-secure-store",
       "expo-notifications",
