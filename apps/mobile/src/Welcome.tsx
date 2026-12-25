@@ -30,6 +30,8 @@ export function Welcome({ signedIn }: { signedIn: () => Promise<void> }) {
   const [again, confirm] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [reset, recover] = useState(false),
+    [code, setCode] = useState('')
   const creating = page === 'create'
   async function submit() {
     if (creating && password !== again) return setError('Passwords must match.')
@@ -48,6 +50,34 @@ export function Welcome({ signedIn }: { signedIn: () => Promise<void> }) {
       setBusy(false)
     }
   }
+  if (reset)
+    return (
+      <>
+        <Header name="Reset password" back={() => recover(false)} />
+        <T style={s.sub}>If registered, your email will receive a code valid for 15 minutes.</T>
+        <Field label="Reset code" value={code} onChangeText={setCode} />
+        <Field label="New password" value={password} onChangeText={setPassword} secureTextEntry />
+        <Note value={error} />
+        <Button
+          label="Change password"
+          disabled={busy}
+          action={async () => {
+            setBusy(true)
+            try {
+              await request('account/reset', 'POST', { email: email.trim(), password, code })
+              recover(false)
+              setCode('')
+              setPassword('')
+              setError('')
+            } catch (e) {
+              setError((e as Error).message)
+            } finally {
+              setBusy(false)
+            }
+          }}
+        />
+      </>
+    )
   if (page === 'login' || creating)
     return (
       <>
@@ -82,6 +112,25 @@ export function Welcome({ signedIn }: { signedIn: () => Promise<void> }) {
         )}
         <Note value={error} />
         <Button disabled={busy} label={creating ? 'Create account' : 'Sign in'} action={submit} />
+        {!creating && (
+          <Link
+            label="Email a password reset code"
+            action={async () => {
+              if (busy) return
+              setBusy(true)
+              try {
+                await request('account/forgot', 'POST', { email: email.trim() })
+                setPassword('')
+                setError('')
+                recover(true)
+              } catch (e) {
+                setError((e as Error).message)
+              } finally {
+                setBusy(false)
+              }
+            }}
+          />
+        )}
         <Link
           label={creating ? 'Already registered? Sign in' : 'New to Valam? Create account'}
           action={() => {
@@ -112,7 +161,7 @@ export function Welcome({ signedIn }: { signedIn: () => Promise<void> }) {
             <Item
               icon={FileUp}
               title="Import a statement"
-              hint="Preview CSV rows before saving them."
+              hint="Review PDF, CSV or bank alerts before saving."
               value="01"
             />
             <Item

@@ -16,6 +16,7 @@ import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
 import { promisify } from 'node:util'
 import { z } from 'zod'
 import { members, sessions } from './schema'
+import { createTransport } from 'nodemailer'
 
 export const db = drizzle(process.env.DATABASE_URL!)
 const derive = promisify(scrypt)
@@ -26,6 +27,7 @@ const fields = {
   reviewTime: members.reviewTime,
   onboardedAt: members.onboardedAt,
   monthlyLimit: members.monthlyLimit,
+  settings: members.settings,
 }
 const credentials = z.object({
   email: z.email().max(254).toLowerCase(),
@@ -57,6 +59,52 @@ async function signIn(memberId: string) {
 
 @Controller('account')
 export class Accounts {
+  @Post('forgot')
+  async forgot(@Body() body: unknown) {
+    const { email } = credentials.pick({ email: true }).parse(body)
+    if (!process.env.SMTP_URL || !process.env.MAIL_FROM)
+      throw new BadRequestException('Password recovery needs email configured on this server.')
+    const code = randomBytes(16).toString('hex')
+    const [user] = await db
+      .update(members)
+      .set({ resetDigest: digest(code), resetExpires: new Date(Date.now() + 900000) })
+      .where(eq(members.email, email))
+      .returning({ id: members.id })
+    if (user)
+      void createTransport(process.env.SMTP_URL)
+        .sendMail({
+          from: process.env.MAIL_FROM,
+          to: email,
+          subject: 'Valam password reset',
+          text: `Paste this code within 15 minutes: ${code}`,
+        })
+        .catch(() => console.error('Password recovery delivery failed'))
+    return { ok: true }
+  }
+  @Post('reset')
+  async reset(@Body() body: unknown) {
+    const { email, password, code } = credentials
+      .extend({ code: z.string().trim().length(32) })
+      .parse(body)
+    const salt = randomBytes(16).toString('hex')
+    const key = (await derive(password, salt, 64)) as Buffer
+    await db.transaction(async (tx) => {
+      const [user] = await tx
+        .update(members)
+        .set({ resetDigest: null, resetExpires: null, passwordHash: `${salt}:${key.toString('hex')}` })
+        .where(
+          and(
+            eq(members.email, email),
+            eq(members.resetDigest, digest(code)),
+            gt(members.resetExpires, new Date()),
+          ),
+        )
+        .returning({ id: members.id })
+      if (!user) throw new BadRequestException('Invalid or expired reset code.')
+      await tx.delete(sessions).where(eq(sessions.memberId, user.id))
+    })
+    return { ok: true }
+  }
   @Post('create')
   async create(@Body() body: unknown) {
     const input = credentials.extend({ name: z.string().trim().min(1).max(70) }).safeParse(body)
@@ -95,6 +143,14 @@ export class Accounts {
       .union([
         z.strictObject({ reviewTime: z.iso.time({ precision: -1 }).nullable() }),
         z.strictObject({ monthlyLimit: z.int().min(1).max(999999999) }),
+        z.strictObject({
+          settings: z.strictObject({
+            language: z.enum(['en-IN', 'ta-IN', 'hi-IN']),
+            ai: z.boolean(),
+            voice: z.boolean(),
+            documents: z.boolean(),
+          }),
+        }),
       ])
       .safeParse(body)
     if (!input.success) throw new BadRequestException('Check the time or amount.')
@@ -109,6 +165,12 @@ export class Accounts {
   @Delete('session')
   async logout(@Headers('authorization') auth: string) {
     await db.delete(sessions).where(eq(sessions.digest, sessionKey(auth)))
+    return { ok: true }
+  }
+  @Delete()
+  async erase(@Headers('authorization') auth: string) {
+    const { id } = await current(auth)
+    await db.delete(members).where(eq(members.id, id))
     return { ok: true }
   }
 }

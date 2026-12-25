@@ -22,22 +22,31 @@ import {
 import Svg, { Path, Defs, LinearGradient, Stop, Circle } from 'react-native-svg'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { displayTime, Profile, request, Summary, money } from '../src/data'
-import { readToken, saveToken, remind } from '../src/device'
+import { readToken, saveToken, remind, billAlerts } from '../src/device'
 import { Brand, Button, colors, Dot, Header, Item, Link, s, T, type } from '../src/ui'
 import { ReviewClock } from '../src/ReviewClock'
 import { Welcome } from '../src/Welcome'
-import { Activity, Cash, Plan, Rows, Statement } from '../src/Tools'
+import { Activity, Cash, Rows, Statement } from '../src/Tools'
+import { Plan, Preferences, Coverage, Detail, Insights } from '../src/Screens'
+import type { Entry } from '../src/data'
 
 const tabs = ['Home', 'Activity', 'Ask', 'Plan'] as const
-type Page = (typeof tabs)[number] | 'Daily review' | 'Profile' | 'Import' | 'Add cash' | 'Set up'
+type Page =
+  | (typeof tabs)[number]
+  | 'Daily review'
+  | 'Profile'
+  | 'Import'
+  | 'Add cash'
+  | 'Set up'
+  | 'Entry'
+  | 'Import history'
+  | 'Insights'
 type Go = (page: Page) => void
 function Trend({ rows }: { rows: Summary['rows'] }) {
   const dates = Array.from({ length: 7 }, (_, i) => new Date(Date.now() - (6 - i) * 86400000))
   const day = (d: Date) => d.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' })
   const values = dates.map((d) =>
-    rows
-      .filter((r) => day(new Date(r.recordedAt)) === day(d))
-      .reduce((n, r) => n - Math.min(0, r.paise), 0),
+    rows.filter((r) => day(new Date(r.recordedAt)) === day(d)).reduce((n, r) => n + r.net, 0),
   )
   const peak = Math.max(1, ...values)
   const y = (v: number) => 80 - (66 * v) / peak
@@ -68,7 +77,17 @@ function Trend({ rows }: { rows: Summary['rows'] }) {
     </View>
   )
 }
-function Dashboard({ profile, data, go }: { profile: Profile; data: Summary; go: Go }) {
+function Dashboard({
+  profile,
+  data,
+  go,
+  open,
+}: {
+  profile: Profile
+  data: Summary
+  go: Go
+  open: (r: Entry) => void
+}) {
   return (
     <>
       <View style={[s.between, { marginBottom: 26 }]}>
@@ -93,12 +112,15 @@ function Dashboard({ profile, data, go }: { profile: Profile; data: Summary; go:
       </View>
       <View style={s.between}>
         <T style={s.bold}>Spending this month</T>
-        <T style={s.sub}>
-          {new Date().toLocaleDateString('en-IN', { month: 'long', timeZone: 'Asia/Kolkata' })}
-        </T>
+        <Link label="Insights →" action={() => go('Insights')} />
       </View>
       <T style={s.amount}>{money(data.spent)}</T>
       <T style={{ color: colors.green, fontSize: 14 }}>↳ {money(data.received)} received</T>
+      {data.gross > data.spent && (
+        <T style={s.sub}>
+          {money(data.gross)} paid − {money(data.gross - data.spent)} linked
+        </T>
+      )}
       <Trend rows={data.rows} />
       <Pressable style={[s.button, { paddingHorizontal: 18 }]} onPress={() => go('Ask')}>
         <Mic size={20} color="white" />
@@ -143,7 +165,8 @@ function Dashboard({ profile, data, go }: { profile: Profile; data: Summary; go:
         <T style={{ fontFamily: type.serif, fontSize: 21 }}>Recent activity</T>
         <Link label="See all" action={() => go('Activity')} />
       </View>
-      <Rows rows={data.rows.slice(0, 3)} />
+      <Rows rows={data.rows.slice(0, 3)} open={open} />
+      <Link label="Import history & coverage" action={() => go('Import history')} />
     </>
   )
 }
@@ -151,6 +174,11 @@ function Dashboard({ profile, data, go }: { profile: Profile; data: Summary; go:
 export default function Index() {
   const client = useQueryClient()
   const [page, go] = useState<Page>('Home')
+  const [selection, select] = useState('')
+  function open(row: Entry) {
+    select(row.id)
+    go('Entry')
+  }
   const [notice, tell] = useState('')
   const scroll = useRef<ScrollView>(null)
   const user = useQuery({
@@ -158,12 +186,26 @@ export default function Index() {
     queryFn: async () => ((await readToken()) ? request<Profile>('account') : null),
   })
   const profile = user.data
+  useEffect(() => {
+    if (!profile?.onboardedAt) return
+    void remind(profile.reviewTime).catch((e) => tell(e.message))
+  }, [profile?.email])
   const ledger = useQuery({
     queryKey: ['ledger', profile?.email],
     queryFn: () => request<Summary>('ledger'),
-    enabled: !!profile?.onboardedAt,
+    enabled: !!profile,
   })
   const active = profile && !profile.onboardedAt && page === 'Home' ? 'Set up' : page
+  const alertsFor = useRef('')
+  useEffect(() => {
+    if (!profile || !ledger.data) {
+      alertsFor.current = ''
+      return
+    }
+    if (alertsFor.current === profile.email) return
+    alertsFor.current = profile.email
+    void billAlerts(ledger.data.plans).catch((e) => tell(e.message))
+  }, [profile?.email, ledger.data])
   function back() {
     go(active === 'Daily review' && profile?.onboardedAt ? 'Profile' : 'Home')
   }
@@ -190,6 +232,7 @@ export default function Index() {
   async function logout() {
     await request('account/session', 'DELETE').catch(() => {})
     await remind(null).catch(() => {})
+    await billAlerts([]).catch(() => {})
     await saveToken('')
     client.removeQueries({ queryKey: ['ledger'] })
     client.setQueryData(['profile'], null)
@@ -228,7 +271,7 @@ export default function Index() {
             <Item
               icon={FileUp}
               title="Import a statement"
-              hint="Review a bank CSV"
+              hint="Review CSV, PDF or SMS alerts"
               action={() => go('Import')}
             />
             <Item
@@ -256,27 +299,72 @@ export default function Index() {
             action={() => go('Daily review')}
           />
           <Item icon={LogOut} title="Sign out" hint="End this session" action={logout} />
+          <Item
+            icon={FileUp}
+            title="Accounts & imports"
+            hint="Manage accounts and remove statements"
+            action={() => go('Import history')}
+          />
+          <Preferences profile={profile} save={(p) => updated(p, 'Preferences saved.')} logout={logout} />
         </>
       )
     if (active === 'Import' || active === 'Add cash')
       return (
         <>
           <Header name={active} back={back} />
-          {active === 'Import' ? <Statement done={saved} /> : <Cash done={saved} />}
+          {active === 'Import' ? (
+            <Statement profile={profile} done={saved} />
+          ) : (
+            <Cash profile={profile} done={saved} />
+          )}
         </>
       )
     if (ledger.error) return <Link label="Couldn’t load entries. Retry" action={() => ledger.refetch()} />
     if (!ledger.data) return <ActivityIndicator color={colors.pine} />
-    if (active === 'Home') return <Dashboard profile={profile} data={ledger.data} go={go} />
+    if (active === 'Home') return <Dashboard profile={profile} data={ledger.data} go={go} open={open} />
+    if (active === 'Import history')
+      return (
+        <>
+          <Header name={active} back={back} />
+          <Coverage
+            data={ledger.data}
+            refresh={async () => {
+              await ledger.refetch({ throwOnError: true })
+            }}
+          />
+        </>
+      )
+    if (active === 'Insights')
+      return (
+        <>
+          <Header name={active} back={back} />
+          <Insights data={ledger.data} profile={profile} />
+        </>
+      )
+    if (active === 'Entry') {
+      const row = ledger.data.rows.find((r) => r.id === selection)
+      return (
+        <>
+          <Header name="Transaction" back={() => go('Activity')} />
+          {row && <Detail row={row} data={ledger.data} done={saved} />}
+        </>
+      )
+    }
     if (active === 'Plan')
       return (
         <Plan
           profile={profile}
-          spent={ledger.data.spent}
+          data={ledger.data}
+          refresh={async () => {
+            const result = await ledger.refetch({ throwOnError: true })
+            await billAlerts(result.data!.plans)
+          }}
           saved={(p) => updated(p, 'Monthly budget saved.')}
         />
       )
-    return <Activity key={active} data={ledger.data} ask={active === 'Ask'} />
+    return (
+      <Activity key={active} data={ledger.data} profile={profile} open={open} ask={active === 'Ask'} />
+    )
   }
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>

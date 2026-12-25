@@ -2,6 +2,33 @@ import * as Secure from 'expo-secure-store'
 import * as Notifications from 'expo-notifications'
 import { Platform } from 'react-native'
 import { File } from 'expo-file-system'
+import type { Goal } from './data'
+export const readBinary = (uri: string) => new File(uri).base64()
+export async function billAlerts(items: Goal[]) {
+  const scheduled = await Notifications.getAllScheduledNotificationsAsync()
+  for (const a of scheduled)
+    if (a.identifier.startsWith('bill:'))
+      await Notifications.cancelScheduledNotificationAsync(a.identifier)
+  const active = items.filter((i) => i.kind === 'Bill' && !i.completed)
+  if (!active.length) return
+  if (Platform.OS === 'android')
+    await Notifications.setNotificationChannelAsync('bills', {
+      name: 'Bills',
+      importance: Notifications.AndroidImportance.DEFAULT,
+    })
+  if (!(await Notifications.requestPermissionsAsync()).granted)
+    throw Error('Allow notifications for bill reminders.')
+  for (const bill of active) {
+    const date = new Date(bill.due + 'T09:00:00')
+    date.setDate(date.getDate() - bill.reminder)
+    if (+date > Date.now())
+      await Notifications.scheduleNotificationAsync({
+        identifier: 'bill:' + bill.id,
+        content: { title: 'Upcoming bill', body: `${bill.name} · due ${bill.due}` },
+        trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date, channelId: 'bills' },
+      })
+  }
+}
 
 const key = 'valam.session'
 export const readToken = () => Secure.getItemAsync(key)

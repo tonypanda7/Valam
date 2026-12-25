@@ -1,9 +1,9 @@
-import { BadRequestException, Body, Controller, Get, Headers, Post } from '@nestjs/common'
-import { and, desc, eq, gte, lt, sql } from 'drizzle-orm'
-import { parse } from 'csv-parse/sync'
+import { Body, Controller, Get, Headers, Post } from '@nestjs/common'
+import { and, desc, eq, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { current, db } from './accounts'
-import { entries } from './schema'
+import { banks, batches, entries, evidence, links, milestones, plans, rules } from './schema'
+import { day, fail, lock } from './imports'
 
 const amount = z
   .int()
@@ -11,113 +11,223 @@ const amount = z
   .max(999999999)
   .refine((n) => n !== 0)
 const label = z.string().trim().min(1).max(120)
-
-function statement(csv: string, account: string) {
-  try {
-    const records: string[][] = parse(csv, { trim: true, bom: true, skip_empty_lines: true })
-    const header = records.shift()?.join(',').toLowerCase()
-    if (
-      !header?.match(/^date,description,reference,debit,credit(,balance)?$/) ||
-      !records.length ||
-      records.length > 500
-    )
-      throw Error()
-    const money = (s: string) => {
-      if (!/^\d+(\.\d{1,2})?$/.test(s)) throw Error()
-      const [a, b = ''] = s.split('.')
-      return z.int().parse(Number(a + b.padEnd(2, '0')))
+export async function ledger(id: string) {
+  const rows = await db
+    .select()
+    .from(entries)
+    .where(eq(entries.memberId, id))
+    .orderBy(desc(entries.recordedAt), desc(entries.id))
+  const pairs = await db
+    .select({ ...{ debit: links.debit, credit: links.credit, kind: links.kind }, amount: entries.paise })
+    .from(links)
+    .innerJoin(entries, eq(entries.id, links.credit))
+    .where(eq(links.memberId, id))
+  const sources = await db.select().from(evidence).where(eq(evidence.memberId, id))
+  const verified = new Set(sources.filter((s) => s.kind !== 'SMS').map((s) => s.entryId))
+  const related = new Map<string, typeof pairs>()
+  for (const p of pairs)
+    for (const id of [p.credit, p.debit]) related.set(id, [...(related.get(id) ?? []), p])
+  return rows.map((row) => {
+    const joined = related.get(row.id) ?? []
+    const offset = joined.reduce((n, p) => n + p.amount, 0)
+    return {
+      ...row,
+      day: day(row.recordedAt),
+      pairs: joined,
+      net: row.paise < 0 ? -row.paise - offset : 0,
+      income: row.paise > 0 && !joined.length ? row.paise : 0,
+      verified: verified.has(row.id),
     }
-    const seen = new Set<string>()
-    let previous: number | undefined
-    return records.map(([date, name, ref, debit, credit, balance]) => {
-      const sourceKey = `${account}:${label.parse(ref).toUpperCase()}`
-      if (seen.has(sourceKey) || !!debit === !!credit) throw Error()
-      seen.add(sourceKey)
-      const paise = amount.parse(debit ? -money(debit) : money(credit))
-      if (balance !== undefined) {
-        const ending = money(balance)
-        if (previous !== undefined && previous + paise !== ending) throw Error()
-        previous = ending
-      }
-      return {
-        sourceKey,
-        merchant: label.parse(name),
-        paise,
-        recordedAt: new Date(z.iso.date().parse(date) + 'T12:00:00+05:30'),
-        source: 'Statement',
-        category: 'Other',
-      }
-    })
-  } catch {
-    throw new BadRequestException('Check CSV dates, references, amounts and running balances.')
-  }
+  })
 }
-
 @Controller('ledger')
 export class Ledger {
   @Get()
   async summary(@Headers('authorization') auth: string) {
     const { id } = await current(auth)
-    const owner = eq(entries.memberId, id)
-    const month = sql`date_trunc('month', now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata'`
-    const [totals] = await db
+    const rows = await ledger(id),
+      monthly = rows.filter((r) => r.day.startsWith(day().slice(0, 7)))
+    const history = await db
       .select({
-        spent: sql<number>`coalesce(sum(-${entries.paise}) filter (where ${entries.paise}<0),0)`.mapWith(
-          Number,
-        ),
-        received:
-          sql<number>`coalesce(sum(${entries.paise}) filter (where ${entries.paise}>0),0)`.mapWith(
-            Number,
-          ),
+        id: batches.id,
+        account: batches.account,
+        kind: batches.kind,
+        first: batches.first,
+        last: batches.last,
+        checked: batches.checked,
+        count: batches.count,
+        matched: batches.matched,
+        added: batches.added,
       })
-      .from(entries)
-      .where(
-        and(
-          owner,
-          gte(entries.recordedAt, month),
-          lt(entries.recordedAt, sql`${month}+interval '1 month'`),
-        ),
-      )
-    const rows = await db
-      .select()
-      .from(entries)
-      .where(owner)
-      .orderBy(desc(entries.recordedAt), desc(entries.id))
-      .limit(500)
-    return { ...totals, rows }
+      .from(batches)
+      .where(eq(batches.memberId, id))
+      .orderBy(desc(batches.createdAt))
+    const accounts = await db.select().from(banks).where(eq(banks.memberId, id))
+    const goals = await db.select().from(plans).where(eq(plans.memberId, id)).orderBy(plans.due)
+    const progress = await db
+      .select({
+        planId: milestones.planId,
+        total: sql<number>`sum(${milestones.amount})`.mapWith(Number),
+      })
+      .from(milestones)
+      .innerJoin(plans, eq(plans.id, milestones.planId))
+      .where(eq(plans.memberId, id))
+      .groupBy(milestones.planId)
+    return {
+      rows,
+      history,
+      accounts,
+      plans: goals.map((g) => ({ ...g, saved: progress.find((p) => p.planId === g.id)?.total ?? 0 })),
+      spent: monthly.reduce((n, r) => n + r.net, 0),
+      received: monthly.reduce((n, r) => n + r.income, 0),
+      gross: monthly.reduce((n, r) => n - Math.min(0, r.paise), 0),
+    }
   }
   @Post('cash')
   async cash(@Headers('authorization') auth: string, @Body() body: unknown) {
-    const user = await current(auth)
-    const input = z
-      .strictObject({ merchant: label, category: label, paise: amount, sourceKey: z.uuid() })
-      .safeParse(body)
-    if (!input.success) throw new BadRequestException('Provide a description and a nonzero amount.')
+    const { id: memberId } = await current(auth)
+    const data = z
+      .object({ merchant: label, category: label, paise: amount, sourceKey: z.uuid() })
+      .parse(body)
     await db
       .insert(entries)
-      .values({ ...input.data, source: 'Cash', memberId: user.id })
+      .values({ ...data, source: 'Cash', memberId })
       .onConflictDoNothing()
     return { ok: true }
   }
-  @Post('statement')
-  async upload(@Headers('authorization') auth: string, @Body() body: unknown) {
-    const { id } = await current(auth)
-    const input = z
-      .strictObject({
-        csv: z.string().max(500000),
-        account: z.string().regex(/^\d{4}$/),
-        confirm: z.boolean(),
+  @Post('edit')
+  async edit(@Headers('authorization') auth: string, @Body() body: unknown) {
+    const { id: memberId } = await current(auth)
+    const { id, remove, remember, ...fields } = z
+      .object({
+        id: z.uuid(),
+        remove: z.boolean().optional(),
+        remember: z.boolean().optional(),
+        merchant: label,
+        category: label,
+        note: z.string().max(500),
+        paise: amount,
       })
-      .safeParse(body)
-    if (!input.success)
-      throw new BadRequestException('Enter the last four account digits and choose a CSV under 500 KB.')
-    const rows = statement(input.data.csv, input.data.account)
-    if (!input.data.confirm) return { rows }
-    const saved = await db
-      .insert(entries)
-      .values(rows.map((row) => ({ ...row, memberId: id })))
-      .onConflictDoNothing()
-      .returning({ id: entries.id })
-    return { added: saved.length, existing: rows.length - saved.length }
+      .parse(body)
+    return db.transaction(async (tx) => {
+      await lock(tx, memberId)
+      const owned = and(eq(entries.memberId, memberId), eq(entries.id, id))
+      const [row] = await tx.select().from(entries).where(owned)
+      if (!row) fail('Entry unavailable.')
+      if (remove || fields.paise !== row.paise) {
+        if (row.source !== 'Cash') fail('Statement and SMS amounts are read-only.')
+        const [pair] = await tx
+          .select()
+          .from(links)
+          .where(sql`${links.debit}=${id} or ${links.credit}=${id}`)
+        if (pair) fail('Unlink this payment first.')
+      }
+      if (remove) await tx.delete(entries).where(owned)
+      else {
+        await tx.update(entries).set(fields).where(owned)
+        if (remember)
+          await tx
+            .insert(rules)
+            .values({ memberId, merchant: row.merchant.toLowerCase(), category: fields.category })
+            .onConflictDoUpdate({
+              target: [rules.memberId, rules.merchant],
+              set: { category: fields.category },
+            })
+      }
+      return { ok: true }
+    })
+  }
+  @Post('link')
+  async link(@Headers('authorization') auth: string, @Body() body: unknown) {
+    const { id: memberId } = await current(auth)
+    const { debit, credit, kind } = z
+      .object({
+        debit: z.uuid(),
+        credit: z.uuid(),
+        kind: z.enum(['Refund', 'Reimbursement', 'Transfer', 'Unlink']),
+      })
+      .parse(body)
+    return db.transaction(async (tx) => {
+      await lock(tx, memberId)
+      if (kind === 'Unlink')
+        await tx
+          .delete(links)
+          .where(and(eq(links.memberId, memberId), eq(links.credit, credit), eq(links.debit, debit)))
+      else {
+        const rows = await tx
+          .select()
+          .from(entries)
+          .where(and(eq(entries.memberId, memberId), sql`${entries.id} in (${debit},${credit})`))
+        const d = rows.find((r) => r.id === debit),
+          c = rows.find((r) => r.id === credit)
+        const existing = await tx
+          .select({ amount: entries.paise, credit: links.credit })
+          .from(links)
+          .innerJoin(entries, eq(links.credit, entries.id))
+          .where(
+            and(eq(links.memberId, memberId), sql`${links.debit}=${debit} or ${links.credit}=${credit}`),
+          )
+        if (
+          !d ||
+          !c ||
+          c.paise <= 0 ||
+          existing.some((e) => e.credit === credit) ||
+          existing.reduce((n, e) => n + e.amount, c.paise) > -d.paise ||
+          (kind === 'Transfer' && c.paise !== -d.paise)
+        )
+          fail('Choose an unlinked credit within the remaining expense. Transfers must match exactly.')
+        await tx.insert(links).values({ memberId, debit, credit, kind })
+      }
+      return { ok: true }
+    })
+  }
+  @Post('plan')
+  async plan(@Headers('authorization') auth: string, @Body() body: unknown) {
+    const { id: memberId } = await current(auth)
+    const positive = z.int().positive().max(999999999)
+    const input = z
+      .discriminatedUnion('action', [
+        z.object({
+          action: z.literal('create'),
+          kind: z.enum(['Goal', 'Bill', 'Budget']),
+          name: label,
+          amount: positive,
+          due: z.iso.date().optional(),
+          frequency: z.enum(['Once', 'Monthly']).optional(),
+          reminder: z.int().min(0).max(30).optional(),
+        }),
+        z.object({ action: z.literal('remove'), id: z.uuid() }),
+        z.object({ action: z.literal('update'), id: z.uuid(), amount: positive }),
+        z.object({ action: z.literal('complete'), id: z.uuid(), amount: positive.optional() }),
+      ])
+      .parse(body)
+    return db.transaction(async (tx) => {
+      await lock(tx, memberId)
+      if (input.action === 'create') {
+        const { action, ...fields } = input
+        if (fields.kind === 'Bill' && !fields.due) fail('Set a bill date.')
+        await tx.insert(plans).values({ ...fields, memberId })
+      } else {
+        const owned = and(eq(plans.id, input.id), eq(plans.memberId, memberId))
+        const [plan] = await tx.select().from(plans).where(owned)
+        if (!plan) fail('Plan unavailable.')
+        if (input.action === 'remove') await tx.delete(plans).where(owned)
+        else if (input.action === 'update')
+          await tx.update(plans).set({ amount: input.amount }).where(owned)
+        else if (plan.kind === 'Goal' && input.amount)
+          await tx.insert(milestones).values({ planId: plan.id, amount: input.amount })
+        else if (plan.kind === 'Bill' && !plan.completed)
+          await tx
+            .update(plans)
+            .set(
+              plan.frequency === 'Monthly'
+                ? { due: sql`(${plans.due}+interval '1 month')::date` }
+                : { completed: true },
+            )
+            .where(owned)
+        else fail('Check plan details.')
+      }
+      return { ok: true }
+    })
   }
 }

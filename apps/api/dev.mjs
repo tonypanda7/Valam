@@ -61,7 +61,7 @@ await pg.start().catch(() => {
 process.once('SIGTERM', () => close())
 process.once('SIGINT', () => close())
 launch(api, ['node_modules/typescript/bin/tsc', '--watch', '--preserveWatchOutput'])
-launch(api, ['--watch', 'dist/main.js'], {
+launch(api, ['--env-file-if-exists=.env', '--watch', 'dist/main.js'], {
   DATABASE_URL: `postgres://ledger:${password}@127.0.0.1:55440/postgres`,
 })
 launch(mobile, [

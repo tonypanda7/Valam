@@ -5,6 +5,7 @@ const origin =
   process.env.EXPO_PUBLIC_API_URL ??
   (__DEV__ ? `http://${Platform.OS === 'android' ? '10.0.2.2' : '127.0.0.1'}:3200` : '')
 export type Profile = {
+  settings: { language: string; voice: boolean; ai: boolean; documents: boolean }
   name: string
   email: string
   onboardedAt: string | null
@@ -12,6 +13,14 @@ export type Profile = {
   monthlyLimit: number | null
 }
 export type Entry = {
+  account?: string
+  reference?: string
+  note?: string
+  day: string
+  verified: boolean
+  net: number
+  income: number
+  pairs: { debit: string; credit: string; amount: number; kind: string }[]
   id: string
   merchant: string
   category: string
@@ -19,7 +28,37 @@ export type Entry = {
   paise: number
   recordedAt: string
 }
-export type Summary = { spent: number; received: number; rows: Entry[] }
+export type Goal = {
+  id: string
+  name: string
+  kind: string
+  amount: number
+  saved: number
+  due: string
+  frequency: string
+  completed: boolean
+  reminder: number
+}
+export type Summary = {
+  spent: number
+  received: number
+  rows: Entry[]
+  gross: number
+  plans: Goal[]
+  accounts: { name: string; suffix: string; balance: number | null; asOf: string | null }[]
+  history: {
+    id: string
+    kind: string
+    account: string
+    first: string
+    last: string
+    checked: boolean
+    matched: number
+    count: number
+    added: number
+  }[]
+}
+export const signed = (n: number) => (n < 0 ? '−' : '') + money(n)
 export async function request<T>(path: string, method = 'GET', body?: object): Promise<T> {
   const token = await readToken()
   const response = await fetch(origin + '/' + path, {

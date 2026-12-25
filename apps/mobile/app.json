@@ -1,13 +1,18 @@
 {
-  "expo":{
-    "name":"Valam",
-    "slug":"valam-ledger",
-    "scheme":"valam-ledger",
-    "version":"0.1.0",
-    "orientation":"portrait",
-    "userInterfaceStyle":"light",
-    "android":{"package":"in.tonypanda.valamledger"},
-    "ios":{"bundleIdentifier":"in.tonypanda.valamledger"},
-    "plugins":["expo-router","expo-secure-store","expo-notifications"]
+  "expo": {
+    "name": "Valam",
+    "slug": "valam-ledger",
+    "scheme": "valam-ledger",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "android": { "package": "in.tonypanda.valamledger", "permissions": ["android.permission.READ_SMS"] },
+    "ios": { "bundleIdentifier": "in.tonypanda.valamledger" },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-notifications",
+      ["expo-audio", { "microphonePermission": "Record a question or cash entry for Valam." }]
+    ]
   }
 }

@@ -8,6 +8,9 @@ import {
   index,
   unique,
   check,
+  date,
+  boolean,
+  jsonb,
 } from 'drizzle-orm/pg-core'
 import { sql } from 'drizzle-orm'
 
@@ -19,6 +22,12 @@ export const members = pgTable('members', {
   reviewTime: text('review_time'),
   onboardedAt: timestamp('onboarded_at', { withTimezone: true }),
   monthlyLimit: integer('monthly_limit'),
+  resetDigest: text('reset_digest'),
+  resetExpires: timestamp('reset_expires', { withTimezone: true }),
+  settings: jsonb()
+    .$type<{ language: string; ai: boolean; voice: boolean; documents: boolean }>()
+    .notNull()
+    .default({ language: 'en-IN', ai: false, voice: false, documents: false }),
 })
 
 export const sessions = pgTable('sessions', {
@@ -38,6 +47,9 @@ export const entries = pgTable(
       .references(() => members.id, { onDelete: 'cascade' }),
     sourceKey: text('source_key').notNull(),
     source: text().notNull(),
+    account: text(),
+    reference: text(),
+    note: text(),
     merchant: text().notNull(),
     category: text().notNull(),
     paise: bigint({ mode: 'number' }).notNull(),
@@ -49,3 +61,108 @@ export const entries = pgTable(
     check('amount_bounds', sql`${t.paise} between -999999999 and 999999999 and ${t.paise} <> 0`),
   ],
 )
+
+const owner = () =>
+  uuid('member_id')
+    .notNull()
+    .references(() => members.id, { onDelete: 'cascade' })
+const created = () => timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
+export const banks = pgTable(
+  'banks',
+  {
+    id: uuid().defaultRandom().primaryKey(),
+    memberId: owner(),
+    name: text().notNull(),
+    suffix: text().notNull(),
+    balance: bigint({ mode: 'number' }),
+    asOf: date('as_of'),
+  },
+  (t) => [unique().on(t.memberId, t.suffix)],
+)
+
+export const batches = pgTable(
+  'batches',
+  {
+    id: uuid().defaultRandom().primaryKey(),
+    memberId: owner(),
+    account: text().notNull(),
+    kind: text().notNull(),
+    encrypted: text().notNull(),
+    first: date().notNull(),
+    last: date().notNull(),
+    count: integer().notNull(),
+    checked: boolean().notNull(),
+    matched: integer(),
+    added: integer(),
+    createdAt: created(),
+    confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
+  },
+  (t) => [index().on(t.memberId, t.createdAt)],
+)
+export const evidence = pgTable(
+  'evidence',
+  {
+    memberId: owner(),
+    batchId: uuid('batch_id')
+      .notNull()
+      .references(() => batches.id, { onDelete: 'cascade' }),
+    entryId: uuid('entry_id')
+      .notNull()
+      .references(() => entries.id, { onDelete: 'cascade' }),
+    fingerprint: text().notNull(),
+    kind: text().notNull(),
+  },
+  (t) => [
+    unique().on(t.batchId, t.entryId),
+    index().on(t.memberId, t.fingerprint),
+    index().on(t.entryId),
+  ],
+)
+export const links = pgTable(
+  'links',
+  {
+    memberId: owner(),
+    debit: uuid()
+      .notNull()
+      .references(() => entries.id, { onDelete: 'cascade' }),
+    credit: uuid()
+      .primaryKey()
+      .references(() => entries.id, { onDelete: 'cascade' }),
+    kind: text().notNull(),
+    createdAt: created(),
+  },
+  (t) => [index().on(t.memberId, t.debit)],
+)
+export const rules = pgTable(
+  'rules',
+  {
+    memberId: owner(),
+    merchant: text().notNull(),
+    category: text().notNull(),
+  },
+  (t) => [unique().on(t.memberId, t.merchant)],
+)
+export const plans = pgTable(
+  'plans',
+  {
+    id: uuid().defaultRandom().primaryKey(),
+    memberId: owner(),
+    kind: text().notNull(),
+    name: text().notNull(),
+    amount: integer().notNull(),
+    due: date(),
+    frequency: text(),
+    reminder: integer().notNull().default(1),
+    completed: boolean().notNull().default(false),
+    createdAt: created(),
+  },
+  (t) => [index().on(t.memberId, t.kind)],
+)
+export const milestones = pgTable('milestones', {
+  id: uuid().defaultRandom().primaryKey(),
+  planId: uuid('plan_id')
+    .notNull()
+    .references(() => plans.id, { onDelete: 'cascade' }),
+  amount: integer().notNull(),
+  createdAt: created(),
+})
