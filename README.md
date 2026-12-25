@@ -13,8 +13,8 @@ Development runs a dedicated PostgreSQL instance on port 55440 with data under `
 
 ## Demo
 
-1. Import → SMS. Use account `4821` and paste `examples/alerts.txt`. Preview and confirm.
-2. Import `examples/reconciliation.csv` with the same suffix. One payment matches, one is recovered. Importing again adds zero. Open **Import history & coverage** for balance checks, account names and source deletion.
+1. Import → SMS. On the browser paste `examples/alerts.txt` and sync. The phone reads its inbox instead. Sync uses Sarvam credits. For reconciliation demos set both example files’ transaction dates to today; FinFlow’s timestamp rule prefers the receipt date when dates differ by a day or more.
+2. Import `examples/reconciliation.csv` with suffix `4821`. Confirm the possible match for Campus Cafe. One payment matches, one is recovered. Importing again adds zero. Open **Import history & coverage** for balance checks, account names and source deletion.
 3. Open **Campus Cafe**, select **Friend**, confirm reimbursement. ₹2,400 paid − ₹1,800 returned = ₹600 personal spending. Linking attributes the offset to the original expense date. An incoming payment can only offset one expense; own transfers must match in full.
 4. Ask “all time spending” or “எல்லா செலவுகள்”. The fixtures are dated December 2026. Local English, Tamil and Hindi search supports common spending/income phrases, known merchants, categories and simple periods. Check the applied filters and supporting rows.
 5. **Plan** tracks budgets, bills and goal contributions. Marking a bill paid or contributing to a goal does not create a transaction. Forecast uses an editable opening balance, trailing 30-day net spending excluding Bills, outstanding bills, and a hypothetical purchase. The ±20% range is a scenario, not a confidence interval.
@@ -31,15 +31,15 @@ npm run install:usb
 
 This builds a debug-key-signed test APK with a bundled JS app for arm64 phones. Set `VALAM_ABI=arm64-v8a,x86_64` to include an emulator. The app uses `adb reverse` to reach the computer’s API on port 3200. USB debugging must be authorized. After reconnecting, restore the tunnel with `adb reverse tcp:3200 tcp:3200`. Set `ANDROID_SERIAL` if multiple devices are attached.
 
-To check inbox sync, open Import → SMS, enter a supported account suffix and tap **Read recent bank alerts**. Check the permission prompt, review the filtered text, then preview and confirm. Repeat the import and verify zero new entries. Use a test account; only confirm records you want stored on the local server.
+To check inbox sync, open Import → SMS → **Sync bank SMS**. Grant SMS permission on the phone. Matching bank alerts are processed by Sarvam and saved automatically. Repeat the sync and verify zero new entries.
 
 ## Import contracts
 
-Use distinct last-four account identifiers. Each file must contain 1–500 chronological entries with unique references. See `examples/bank.csv` for headers. Text PDFs need one row per line with the same six columns and `-` for an empty debit or credit. Running balances validate transitions after the first row.
+Use distinct last-four account identifiers. CSV files need chronological entries with unique references. See `examples/bank.csv` for headers. Text PDFs support date, narration, debit/credit or signed amount, and optional reference and balance columns. Up to 500 rows per import. Running balances validate transitions after the first row. The password prompt appears only for encrypted documents.
 
-For inbox access rebuild the Android development app (`npm run android --prefix apps/mobile` with an Android SDK). The local filter applies the user’s FinFlow sender and content rules to up to 2,000 recent messages containing the account suffix over 90 days. It recognizes Axis, Canara, Indian Bank, HDFC, ICICI, SBI, Kotak and Paytm DLT IDs. Only completed payments with a matching account, amount, direction and reference reach review (up to 500). Missing full dates use the inbox receipt date in India.
+The SMS backend incorporates FinFlow’s SMS sync, extraction prompts, transaction hashes and merchant classification from `0f44256`. Valam connects that code to Drizzle and Sarvam 105B. Android checks up to 2,000 inbox messages over 90 days before sending matching alerts. No account suffix, reference or date is required. The server checks sender/content again and deduplicates by SMS ID and transaction hash. All extraction, single-message retries and classification use Sarvam only.
 
-Expo Go, iOS and browser support pasted alerts, one per line with a full date. Prefix a line with `[AD-HDFCBK-S]` or another sender ID in brackets to check the sender too. Without that prefix only message content can be checked. Review before sending to the API.
+The browser and iOS accept pasted alerts with the sender ID in brackets, one per line, e.g. `[AD-HDFCBK-S] INR 600.00 debited`.
 
 ## Optional integrations
 

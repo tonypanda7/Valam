@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { current, db } from './accounts'
 import { banks, batches, entries, evidence, links, milestones, plans, rules } from './schema'
 import { day, fail, lock } from './imports'
+import { extractIdentifier } from './sms/classificationServices'
 
 const amount = z
   .int()
@@ -34,7 +35,7 @@ export async function ledger(id: string) {
       ...row,
       day: day(row.recordedAt),
       pairs: joined,
-      net: row.paise < 0 ? -row.paise - offset : 0,
+      net: row.paise < 0 && row.smsType !== 'TRANSFER' ? -row.paise - offset : 0,
       income: row.paise > 0 && !joined.length ? row.paise : 0,
       verified: verified.has(row.id),
     }
@@ -124,14 +125,26 @@ export class Ledger {
       }
       if (remove) await tx.delete(entries).where(owned)
       else {
-        await tx.update(entries).set(fields).where(owned)
+        await tx
+          .update(entries)
+          .set({
+            ...fields,
+            ...(row.smsId && fields.category !== row.category
+              ? { classification: { categorySource: 'MANUAL', needsReview: false } }
+              : {}),
+          })
+          .where(owned)
         if (remember)
           await tx
             .insert(rules)
-            .values({ memberId, merchant: row.merchant.toLowerCase(), category: fields.category })
+            .values({
+              memberId,
+              merchant: row.smsId ? extractIdentifier(row.merchant) : row.merchant.toLowerCase(),
+              category: fields.category,
+            })
             .onConflictDoUpdate({
               target: [rules.memberId, rules.merchant],
-              set: { category: fields.category },
+              set: { category: fields.category, origin: 'MANUAL' },
             })
       }
       return { ok: true }

@@ -49,6 +49,14 @@ export const entries = pgTable(
     source: text().notNull(),
     account: text(),
     reference: text(),
+    smsId: text('sms_id'),
+    smsType: text('sms_type'),
+    classification: jsonb().$type<{
+      categorySource?: string
+      categoryConfidence?: number
+      needsReview?: boolean
+      reviewReason?: string | null
+    }>(),
     note: text(),
     merchant: text().notNull(),
     category: text().notNull(),
@@ -58,7 +66,8 @@ export const entries = pgTable(
   (t) => [
     index('timeline').on(t.memberId, t.recordedAt, t.id),
     unique('once_per_member').on(t.memberId, t.sourceKey),
-    check('amount_bounds', sql`${t.paise} between -999999999 and 999999999 and ${t.paise} <> 0`),
+    unique('sms_per_member').on(t.memberId, t.smsId),
+    check('amount_bounds', sql`${t.paise} between -5000000000 and 5000000000 and ${t.paise} <> 0`),
   ],
 )
 
@@ -139,6 +148,8 @@ export const rules = pgTable(
     memberId: owner(),
     merchant: text().notNull(),
     category: text().notNull(),
+    origin: text().notNull().default('MANUAL'),
+    useCount: integer('use_count').notNull().default(1),
   },
   (t) => [unique().on(t.memberId, t.merchant)],
 )

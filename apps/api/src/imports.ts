@@ -6,7 +6,7 @@ import { parse } from 'csv-parse/sync'
 import { z } from 'zod'
 import { current, db } from './accounts'
 import { entries, batches, evidence, rules, banks, members } from './schema'
-import { acceptedLines, payment } from './sms/filter'
+import { pdf } from './statement-pdf'
 
 export function day(d = new Date()) {
   return new Date(+d + 19800000).toISOString().slice(0, 10)
@@ -36,7 +36,7 @@ function unseal(data: string): Awaited<ReturnType<typeof normalize>> {
   return JSON.parse(Buffer.concat([cipher.update(payload.subarray(12, -16)), cipher.final()]).toString())
 }
 const request = z.object({
-  kind: z.enum(['SMS', 'CSV', 'PDF']),
+  kind: z.enum(['CSV', 'PDF']),
   account: z.string().regex(/^\d{4}$/),
   data: z.string().min(1).max(7000000),
   password: z.string().max(100).optional(),
@@ -51,54 +51,9 @@ function cents(value: string) {
 function date(value: string) {
   return z.iso.date().parse(value.replace(/^(\d\d)[/-](\d\d)[/-](\d{4})$/, '$3-$2-$1'))
 }
-async function pdf(data: string, password?: string) {
-  const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs')
-  const task = getDocument({
-    data: new Uint8Array(Buffer.from(data, 'base64')),
-    password,
-    useSystemFonts: false,
-  })
-  try {
-    const doc = await task.promise
-    if (doc.numPages > 50) throw Error()
-    const rows: string[][] = []
-    for (let p = 1; p <= doc.numPages; p++) {
-      const text = await (await doc.getPage(p)).getTextContent()
-      const lines = new Map<number, { x: number; s: string }[]>()
-      for (const item of text.items)
-        if ('str' in item && item.str.trim()) {
-          const y = Math.round(item.transform[5])
-          const key = [...lines.keys()].find((k) => Math.abs(k - y) <= 2) ?? y
-          lines.set(key, [...(lines.get(key) ?? []), { x: item.transform[4], s: item.str.trim() }])
-        }
-      for (const [, parts] of [...lines].sort(([a], [b]) => b - a)) {
-        const line = parts
-          .sort((a, b) => a.x - b.x)
-          .map((i) => i.s)
-          .join(' ')
-        if (!/^\d{2,4}[-/]/.test(line)) continue
-        const match = line.match(/^(\S+) (.+) (\S+) ([\d,.-]+) ([\d,.-]+) ([\d,.-]+)$/)
-        if (!match) throw Error()
-        rows.push(match.slice(1).map((v) => (v === '-' ? '' : v)))
-      }
-    }
-    if (!rows.length) throw Error()
-    return rows
-  } catch {
-    fail(
-      'Check the PDF password and text table: Date Description Reference Debit Credit Balance. Use - for empty amounts or export CSV.',
-    )
-  } finally {
-    await task.destroy()
-  }
-}
 export async function normalize({ kind, account, data, password }: z.infer<typeof request>) {
   let rows: string[][]
-  if (kind === 'SMS') {
-    rows = acceptedLines(data).flatMap((line) => payment(line, account))
-    if (!rows.length) fail('No completed bank alerts with matching account, amount, date and reference.')
-    rows.sort((a, b) => date(a[0]).localeCompare(date(b[0])))
-  } else if (kind === 'PDF') rows = await pdf(data, password)
+  if (kind === 'PDF') rows = await pdf(data, password)
   else {
     try {
       rows = parse(data, { trim: true, bom: true, skip_empty_lines: true })
@@ -157,7 +112,7 @@ export async function normalize({ kind, account, data, password }: z.infer<typeo
       category,
       balance,
       recordedAt: new Date(when + 'T12:00:00+05:30'),
-      source: kind === 'SMS' ? 'SMS' : 'Statement',
+      source: 'Statement',
     }
   })
 }
@@ -202,12 +157,13 @@ export class Imports {
         .orderBy(desc(batches.last), desc(batches.createdAt))
       const sources = await tx.select().from(evidence).where(eq(evidence.memberId, memberId))
       const keep = new Map(sources.map((s) => [s.entryId, s]))
-      const orphaned = bankRows.filter((e) => !keep.has(e.id)).map((e) => e.id)
+      const orphaned = bankRows.filter((e) => !e.smsId && !keep.has(e.id)).map((e) => e.id)
       if (orphaned.length)
         await tx.delete(entries).where(and(eq(entries.memberId, memberId), inArray(entries.id, orphaned)))
       for (const row of bankRows) {
         const source = keep.get(row.id)
         if (
+          row.smsId ||
           !source ||
           sources.some(
             (s) =>
@@ -274,7 +230,7 @@ export class Imports {
         const entry = byId.get(s.entryId)
         if (!entry) continue
         byKey.set(s.fingerprint, entry)
-        if ((s.kind === 'SMS') === (kind === 'SMS')) sameKind.add(entry.id)
+        if (s.kind !== 'SMS') sameKind.add(entry.id)
       }
       const used = new Set<string>()
       const rows = records.map((row) => {

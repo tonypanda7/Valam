@@ -190,11 +190,29 @@ export default function Index() {
     if (!profile?.onboardedAt) return
     void remind(profile.reviewTime).catch((e) => tell(e.message))
   }, [profile?.email])
+  const syncing = useQuery({
+    queryKey: ['sms-status', profile?.email],
+    queryFn: () =>
+      request<{ running: boolean; success: number; skipped: number; failed: number }>(
+        'sms/status',
+      ),
+    enabled: !!profile && page === 'Home',
+    refetchInterval: (q) => (q.state.data?.running ? 5000 : false),
+  })
   const ledger = useQuery({
     queryKey: ['ledger', profile?.email],
     queryFn: () => request<Summary>('ledger'),
     enabled: !!profile,
+    refetchInterval: syncing.data?.running ? 10000 : false,
   })
+  const wasSyncing = useRef(false)
+  useEffect(() => {
+    if (wasSyncing.current && syncing.data && !syncing.data.running) {
+      void ledger.refetch()
+      tell(`SMS sync · ${syncing.data.success} imported · ${syncing.data.failed} failed`)
+    }
+    wasSyncing.current = !!syncing.data?.running
+  }, [syncing.data])
   const active = profile && !profile.onboardedAt && page === 'Home' ? 'Set up' : page
   const alertsFor = useRef('')
   useEffect(() => {
@@ -235,6 +253,7 @@ export default function Index() {
     await billAlerts([]).catch(() => {})
     await saveToken('')
     client.removeQueries({ queryKey: ['ledger'] })
+    client.removeQueries({ queryKey: ['sms-status'] })
     client.setQueryData(['profile'], null)
     go('Home')
   }

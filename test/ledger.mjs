@@ -1,7 +1,40 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { inboxLines } from '../apps/api/dist/sms/filter.js'
+import { createRequire } from 'node:module'
+import { isBankAlert } from '../apps/api/dist/sms/filter.js'
+// Run the original sync service against the development database, replacing only
+// the model transport so the regression suite never spends Sarvam credits.
+const require = createRequire(import.meta.url)
+const password = readFileSync(new URL('../apps/api/.local/key', import.meta.url), 'utf8')
+process.env.DATABASE_URL = `postgres://ledger:${password}@127.0.0.1:55440/postgres`
+const { db } = require('../apps/api/dist/accounts.js')
+const { syncSmsForUser, isSMS } = require('../apps/api/dist/sms/smsSyncService.js')
+const finance = require('../apps/api/dist/finance.js')
+let calls = 0
+finance.sarvam = async (path, request) => {
+  assert.equal(path, 'v2/chat/completions')
+  assert.equal(request.model, 'sarvam-105b')
+  calls++
+  const prompt = request.messages[0].content
+  const result = prompt.includes('SMS messages:')
+    ? {
+        results: [
+          {
+            id: '1',
+            type: 'EXPENSE',
+            amount: 240000,
+            accountNumber: '4821',
+            bankName: null,
+            description: 'Campus Cafe',
+            dateTime: null,
+            balance: null,
+          },
+        ],
+      }
+    : { category: 'FOOD', confidence: 0.99 }
+  return { choices: [{ message: { content: JSON.stringify(result) } }] }
+}
 const tokens = []
 async function call(path, body, token = tokens[0], method = body ? 'POST' : 'GET') {
   const r = await fetch('http://127.0.0.1:3200/' + path, {
@@ -30,31 +63,20 @@ try {
   const today = new Date(Date.now() + 19800000).toISOString().slice(0, 10)
   const sample = (name) =>
     readFileSync(new URL('../examples/' + name, import.meta.url), 'utf8').replace(/2026-12-2[12]/g, today)
-  const sms = { kind: 'SMS', data: sample('alerts.txt').trim(), account: '4821', confirm: true }
-  const body = 'A/c XX4821 deposited INR 700 Ref D001'
-  const timestamp = Date.parse('2026-12-20T19:30:00Z')
-  const messages = ['AD-CANBNK-S', 'VM-JIOSMS', 'AX-HDFCBKFAKE', '', '9876543210'].map((sender) => ({
+  const { id } = await call('account')
+  const messages = ['AD-CANBNK-S', 'VM-JIOSMS', 'AX-HDFCBKFAKE', 'AD-ICICIB'].map((sender, i) => ({
+    smsId: String(i + 1),
     sender,
-    body,
-    timestamp,
+    timeStamp: Date.now(),
+    smsBody: 'Acct XX4821 Dr. INR 2400 to Campus Cafe' + (i === 3 ? ' OTP' : ''),
   }))
-  const valid = inboxLines(messages)
-  assert.deepEqual(valid, [`[AD-CANBNK-S] ${body} on 2026-12-21`])
-  const mixed = [
-    ...valid,
-    `[VM-AIRTEL] ${sms.data}`,
-    `[AD-FAKE] ${sms.data}`,
-    `[VM-SBIINB-T] Cashback ${sms.data}`,
-    `[AD-ICICIB] ${sms.data} OTP`,
-    '[AD-HDFCBK] Avl bal INR 700',
-  ]
-  const preview = await call('imports', { ...sms, confirm: false, data: mixed.join('\n') })
-  assert.deepEqual(
-    preview.rows.map((r) => [r.reference, r.paise]),
-    [['D001', 70000]],
-  )
-  const statement = { ...sms, kind: 'CSV', data: sample('reconciliation.csv') }
-  assert.equal((await call('imports', sms)).added, 1)
+  for (const m of messages) assert.equal(isBankAlert(m.sender, m.smsBody), isSMS(m.sender, m.smsBody))
+  const first = await syncSmsForUser(id, messages)
+  assert.equal(first.success, 1)
+  assert.equal(first.skipped, 3)
+  assert.equal((await syncSmsForUser(id, messages)).skipped, 4)
+  assert.equal(calls, 2)
+  const statement = { account: '4821', confirm: true, kind: 'CSV', data: sample('reconciliation.csv') }
   await assert.rejects(
     call('imports', { ...statement, data: statement.data.replace('9400', '9401') }),
     /400/,
@@ -63,6 +85,7 @@ try {
   assert.equal((await call('imports', { ...uncertain, confirm: false })).rows[0].candidates.length, 1)
   await assert.rejects(call('imports', uncertain), /400/)
   assert.equal((await call('ledger')).rows.length, 1)
+  statement.choices = { T001: (await call('ledger')).rows[0].id }
   const results = await Promise.all([call('imports', statement), call('imports', statement)])
   assert.equal(results[0].added + results[1].added, 1)
   assert.equal((await call('imports', statement)).added, 0)
@@ -110,10 +133,14 @@ try {
   assert.equal(retained.rows.length, 1)
   assert.equal(retained.rows[0].verified, false)
   assert.equal(retained.accounts[0].balance, null)
-  if (process.env.TEST_PDF) {
+  await assert.rejects(
+    call('imports', { kind: 'PDF', account: '4821', data: Buffer.from('not a PDF').toString('base64') }),
+    (e) => /400/.test(e.message) && !/password/i.test(e.message),
+  )
+  for (const file of [new URL('../examples/statement.pdf',import.meta.url),process.env.TEST_PDF].filter(Boolean)) {
     const preview = await call(
       'imports',
-      { account: '4821', kind: 'PDF', data: readFileSync(process.env.TEST_PDF).toString('base64') },
+      { account: '4821', kind: 'PDF', data: readFileSync(file).toString('base64') },
       tokens[1],
     )
     assert.deepEqual(
@@ -124,4 +151,5 @@ try {
   console.log('PASS reconciliation, isolation, linked spending, multilingual totals, plans and forecast')
 } finally {
   for (const token of tokens) await call('account', undefined, token, 'DELETE')
+  await db.$client.end()
 }

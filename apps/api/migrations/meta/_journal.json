@@ -15,6 +15,13 @@
       "when": 1798189505765,
       "tag": "0001_new_hydra",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798216849834,
+      "tag": "0002_luxuriant_thunderbolts",
+      "breakpoints": true
     }
   ]
 }

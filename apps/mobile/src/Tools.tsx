@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { View, Pressable, Platform, PermissionsAndroid } from 'react-native'
 import { requireOptionalNativeModule } from 'expo'
-import { randomUUID } from 'expo-crypto'
+import { randomUUID, digestStringAsync, CryptoDigestAlgorithm } from 'expo-crypto'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { getDocumentAsync } from 'expo-document-picker'
 import {
   AudioModule,
@@ -13,7 +14,7 @@ import {
 import { Check, Wallet, Landmark, Mic, Search } from 'lucide-react-native'
 import { Entry, money, paise, Profile, request, Summary, signed } from './data'
 import { readBinary, readCsv } from './device'
-import { acceptedLines, inboxLines, payment } from '../../api/src/sms/filter'
+import { isBankAlert } from '../../api/src/sms/filter'
 import { Button, colors, Field, Item, Link, Note, s, T } from './ui'
 
 type Done = { done: (message: string) => void }
@@ -178,24 +179,111 @@ export function Cash({ done, profile }: Done & { profile: Profile }) {
   )
 }
 type Preview = Entry & { match?: string; candidates: Entry[]; reference: string }
+type RawSms = { smsId: string; smsBody: string; sender: string; timeStamp: number }
+type SyncState = { running: boolean; success: number; skipped: number; failed: number }
+function SmsSync({ profile }: { profile: Profile }) {
+  const [sms, paste] = useState('')
+  const { run, error, pending } = useTask()
+  const client = useQueryClient()
+  const key = ['sms-status', profile.email]
+  const status = useQuery({
+    queryKey: key,
+    queryFn: async () => {
+      const state = await request<SyncState>('sms/status')
+      if (client.getQueryData<SyncState>(key)?.running)
+        void client.invalidateQueries({ queryKey: ['ledger'] })
+      return state
+    },
+    refetchInterval: (q) => (q.state.data?.running ? 4000 : false),
+  })
+  const job = status.data
+  async function submit(messages: RawSms[]) {
+    const bank = messages.filter((m) => isBankAlert(m.sender, m.smsBody))
+    if (!bank.length) throw Error('No matching bank alerts. Check the sender ID and SMS permission.')
+    const result = await request<SyncState>('sms/sync', 'POST', { messages: bank })
+    client.setQueryData(key, { ...job, ...result })
+    await status.refetch()
+  }
+  async function sync() {
+    const native = requireOptionalNativeModule<{ inbox: () => Promise<RawSms[]> }>('BankAlerts')
+    if (!native?.inbox) throw Error('Install the updated Android APK to sync your inbox.')
+    if ((await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.READ_SMS)) !== 'granted')
+      throw Error('Allow SMS access in Android Settings to sync.')
+    await submit(await native.inbox())
+  }
+  return (
+    <>
+      <T style={s.sub}>
+        Sync the last 90 days across supported banks. Matching alerts are sent to Valam and processed
+        by Sarvam AI. Transactions are saved automatically.
+      </T>
+      {job && (
+        <View style={[s.card, { marginVertical: 16 }]}>
+          <T style={s.bold}>{job.running ? 'Syncing · you can leave this screen' : 'Last sync'}</T>
+          <T>
+            {job.success} imported · {job.skipped} skipped · {job.failed} failed
+          </T>
+          {!!job.failed && <T style={s.sub}>Check the server’s SMS model connection, then retry.</T>}
+        </View>
+      )}
+      <Note value={error || status.error?.message || ''} />
+      {Platform.OS === 'android' ? (
+        <Button
+          label={job?.running ? 'Syncing…' : 'Sync bank SMS'}
+          disabled={!job || pending || job.running}
+          action={() => run(sync)}
+        />
+      ) : (
+        <>
+          <Field
+            label="Bank alerts · one per line"
+            multiline
+            style={[s.input, { height: 160 }]}
+            value={sms}
+            onChangeText={paste}
+            placeholder="[AD-CANBNK-S] Acct XXX862 Dr. INR 65.00"
+          />
+          <Button
+            label="Sync pasted alerts"
+            disabled={!job || pending || job.running}
+            action={() =>
+              run(async () => {
+                const messages = await Promise.all(
+                  sms
+                    .trim()
+                    .split(/\n+/)
+                    .map(async (line) => {
+                      const match = line.trim().match(/^\[([^\]]+)\]\s*(.+)$/)
+                      if (!match) throw Error('Start each alert with its sender, e.g. [AD-CANBNK-S].')
+                      return {
+                        sender: match[1],
+                        smsBody: match[2],
+                        smsId: await digestStringAsync(CryptoDigestAlgorithm.SHA256, line),
+                        timeStamp: Date.now(),
+                      }
+                    }),
+                )
+                await submit(messages)
+              })
+            }
+          />
+        </>
+      )}
+    </>
+  )
+}
 export function Statement({ done, profile }: Done & { profile: Profile }) {
   const [account, change] = useState(''),
     [kind, mode] = useState('CSV'),
-    [sms, paste] = useState(''),
+    [locked, setLocked] = useState(''),
     [password, unlock] = useState('')
-  const [preview, set] = useState<{ rows: Preview[]; data: string; kind: string; skipped: number }>(),
+  const [preview, set] = useState<{ rows: Preview[]; data: string; kind: string }>(),
     [choices, pick] = useState<Record<string, string>>({})
   const { run, pending, error } = useTask()
   async function load() {
-    let data = sms,
+    let data = locked,
       format = kind
-    if (kind === 'SMS') {
-      data = acceptedLines(sms)
-        .filter((line) => payment(line, account).length)
-        .join('\n')
-      if (!data)
-        throw Error('No completed bank alerts with matching account, amount, date and reference.')
-    } else {
+    if (!data) {
       const result = await getDocumentAsync({
         type: kind === 'CSV' ? ['text/csv', 'text/plain', 'application/vnd.ms-excel'] : 'application/pdf',
       })
@@ -213,13 +301,16 @@ export function Statement({ done, profile }: Done & { profile: Profile }) {
       data,
       kind: format,
       password,
+    }).catch((e) => {
+      if (kind === 'PDF' && e.message.includes('PDF password')) setLocked(data)
+      throw e
     })
+    setLocked('')
     pick({})
     set({
       rows,
       data,
       kind: format,
-      skipped: kind === 'SMS' ? sms.split(/\n/).filter((line) => line.trim()).length - rows.length : 0,
     })
   }
   if (preview) {
@@ -228,7 +319,6 @@ export function Statement({ done, profile }: Done & { profile: Profile }) {
     return (
       <>
         <T style={s.title}>Review {preview.rows.length} entries</T>
-        {preview.skipped > 0 && <T style={s.sub}>{preview.skipped} alerts filtered or incomplete</T>}
         <T style={s.sub}>
           •• {account} · {matches} matched · {review.length} to review ·{' '}
           {preview.rows.length - matches - review.length} new
@@ -281,75 +371,58 @@ export function Statement({ done, profile }: Done & { profile: Profile }) {
       <Choices
         items={profile.settings.documents ? ['CSV', 'PDF', 'SMS', 'Vision'] : ['CSV', 'PDF', 'SMS']}
         value={kind}
-        set={mode}
+        set={(v) => {
+          mode(v)
+          setLocked('')
+          unlock('')
+        }}
       />
-      <T style={[s.sub, { marginBottom: 16 }]}>
-        {kind === 'SMS'
-          ? 'Check each alert before sending it to your Valam server. Include A/c, amount, date and reference.'
-          : kind === 'Vision'
-            ? 'Send a redacted PDF to Sarvam Document AI. Review all extracted rows before saving.'
-            : 'Oldest first: Date, Description, Reference, Debit, Credit, Balance. Use YYYY-MM-DD. For text PDFs, use - in empty amount columns.'}
-      </T>
-      <Field
-        label="Last four account digits"
-        maxLength={4}
-        keyboardType="number-pad"
-        value={account}
-        onChangeText={change}
-      />
-      {kind === 'PDF' && (
-        <Field label="PDF password (optional)" secureTextEntry value={password} onChangeText={unlock} />
-      )}
-      {kind === 'SMS' && (
+      {kind === 'SMS' ? (
+        <SmsSync profile={profile} />
+      ) : (
         <>
-          {Platform.OS === 'android' && (
-            <Link
-              label="Read recent bank alerts"
-              action={() =>
-                run(async () => {
-                  const native = requireOptionalNativeModule<{
-                    read: (suffix: string) => Promise<Parameters<typeof inboxLines>[0]>
-                  }>('BankAlerts')
-                  if (!native) throw Error('Install the Android development build or paste alerts below.')
-                  if (!/^\d{4}$/.test(account)) throw Error('Enter the last four digits.')
-                  if (
-                    (await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.READ_SMS)) !==
-                    'granted'
-                  )
-                    throw Error('Permission denied. Paste alerts instead.')
-                  const alerts = inboxLines(await native.read(account))
-                    .filter((line) => payment(line, account).length)
-                    .slice(-500)
-                  if (!alerts.length) throw Error('No matching alerts in 90 days.')
-                  paste(alerts.join('\n'))
-                })
-              }
-            />
-          )}
+          <T style={[s.sub, { marginBottom: 16 }]}>
+            {kind === 'PDF'
+              ? 'Choose a bank statement with selectable text. Review the extracted transactions before saving.'
+              : kind === 'Vision'
+                ? 'Send a redacted PDF to Sarvam Document AI. Review all extracted rows before saving.'
+                : 'Oldest first: Date, Description, Reference, Debit, Credit, Balance. Use YYYY-MM-DD.'}
+          </T>
           <Field
-            label="Bank alerts · one per line"
-            multiline
-            style={[s.input, { height: 160 }]}
-            value={sms}
-            onChangeText={paste}
-            placeholder="A/c 4821 debited Rs 2400 to Cafe on 2026-12-22 Ref V001"
+            label="Last four account digits"
+            maxLength={4}
+            keyboardType="number-pad"
+            value={account}
+            onChangeText={change}
+          />
+          {!!locked && (
+            <>
+              <Field label="PDF password" secureTextEntry value={password} onChangeText={unlock} />
+              <Link
+                label="Choose another PDF"
+                action={() => {
+                  setLocked('')
+                  unlock('')
+                }}
+              />
+            </>
+          )}
+          <Note value={error} />
+          <Button
+            label={
+              pending
+                ? 'Reading…'
+                : locked
+                  ? 'Unlock statement'
+                  : kind === 'Vision'
+                    ? 'Choose PDF for Sarvam'
+                    : `Choose ${kind}`
+            }
+            disabled={pending || !/^\d{4}$/.test(account)}
+            action={() => run(load)}
           />
         </>
       )}
-      <Note value={error} />
-      <Button
-        label={
-          pending
-            ? 'Reading…'
-            : kind === 'SMS'
-              ? 'Preview alerts'
-              : kind === 'Vision'
-                ? 'Choose PDF for Sarvam'
-                : `Choose ${kind}`
-        }
-        disabled={pending || !/^\d{4}$/.test(account)}
-        action={() => run(load)}
-      />
     </>
   )
 }
