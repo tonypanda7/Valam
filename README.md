@@ -21,7 +21,11 @@ Development runs a dedicated PostgreSQL instance on port 55440 with data under `
 
 ## Import contracts
 
-Use distinct last-four account identifiers. Each file must contain 1–500 chronological entries with unique references. See `examples/bank.csv` for headers. Text PDFs need one row per line with the same six columns and `-` for an empty debit or credit. Running balances validate transitions after the first row. SMS requires a matching account suffix, full date, amount, direction and reference. For inbox access use an Android development build (`npm run android --prefix apps/mobile` with an Android SDK); Expo Go, iOS and browser can use pasted alerts. Android reads up to 500 filtered alerts from the last 90 days on request. Review the text before sending to the API.
+Use distinct last-four account identifiers. Each file must contain 1–500 chronological entries with unique references. See `examples/bank.csv` for headers. Text PDFs need one row per line with the same six columns and `-` for an empty debit or credit. Running balances validate transitions after the first row.
+
+For inbox access rebuild the Android development app (`npm run android --prefix apps/mobile` with an Android SDK). The local filter applies the user’s FinFlow sender and content rules to up to 2,000 recent messages containing the account suffix over 90 days. It recognizes Axis, Canara, Indian Bank, HDFC, ICICI, SBI, Kotak and Paytm DLT IDs. Only completed payments with a matching account, amount, direction and reference reach review (up to 500). Missing full dates use the inbox receipt date in India.
+
+Expo Go, iOS and browser support pasted alerts, one per line with a full date. Prefix a line with `[AD-HDFCBK-S]` or another sender ID in brackets to check the sender too. Without that prefix only message content can be checked. Review before sending to the API.
 
 ## Optional integrations
 

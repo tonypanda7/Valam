@@ -6,6 +6,7 @@ import { parse } from 'csv-parse/sync'
 import { z } from 'zod'
 import { current, db } from './accounts'
 import { entries, batches, evidence, rules, banks, members } from './schema'
+import { acceptedLines, payment } from './sms/filter'
 
 export function day(d = new Date()) {
   return new Date(+d + 19800000).toISOString().slice(0, 10)
@@ -50,24 +51,6 @@ function cents(value: string) {
 function date(value: string) {
   return z.iso.date().parse(value.replace(/^(\d\d)[/-](\d\d)[/-](\d{4})$/, '$3-$2-$1'))
 }
-function sms(line: string, account: string) {
-  const suffix = line.match(/(?:a\/c|acct?|account|card)[ .:*x-]*(\d{4})\b/i)?.[1]
-  const sum = line.match(/(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)/i)?.[1]
-  const when = line.match(/\b(\d{4}-\d\d-\d\d|\d\d[/-]\d\d[/-]\d{4})\b/)?.[1]
-  const ref = line.match(/(?:ref(?:erence)?(?: no)?|utr|rrn|txn id)[.:# -]*([\da-z-]+)/i)?.[1]
-  const name = line.match(/\b(?:to|at|from)\s+(.+?)(?=\s+(?:on|via|ref|utr|avl|upi)|[.;]|$)/i)?.[1]
-  const debit = /debited|paid|spent|withdrawn/i.test(line)
-  if (
-    suffix !== account ||
-    !sum ||
-    !when ||
-    !ref ||
-    debit === /credited|received/i.test(line) ||
-    /failed|otp|declined|request|unsuccessful/i.test(line)
-  )
-    fail('Use completed bank alerts with matching A/c, amount, full date and Ref. One per line.')
-  return [when, name || 'Bank payment', ref, debit ? sum : '', debit ? '' : sum]
-}
 async function pdf(data: string, password?: string) {
   const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs')
   const task = getDocument({
@@ -111,12 +94,11 @@ async function pdf(data: string, password?: string) {
 }
 export async function normalize({ kind, account, data, password }: z.infer<typeof request>) {
   let rows: string[][]
-  if (kind === 'SMS')
-    rows = data
-      .trim()
-      .split(/\n+/)
-      .map((line) => sms(line, account))
-  else if (kind === 'PDF') rows = await pdf(data, password)
+  if (kind === 'SMS') {
+    rows = acceptedLines(data).flatMap((line) => payment(line, account))
+    if (!rows.length) fail('No completed bank alerts with matching account, amount, date and reference.')
+    rows.sort((a, b) => date(a[0]).localeCompare(date(b[0])))
+  } else if (kind === 'PDF') rows = await pdf(data, password)
   else {
     try {
       rows = parse(data, { trim: true, bom: true, skip_empty_lines: true })

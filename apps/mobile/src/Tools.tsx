@@ -13,6 +13,7 @@ import {
 import { Check, Wallet, Landmark, Mic, Search } from 'lucide-react-native'
 import { Entry, money, paise, Profile, request, Summary, signed } from './data'
 import { readBinary, readCsv } from './device'
+import { acceptedLines, inboxLines, payment } from '../../api/src/sms/filter'
 import { Button, colors, Field, Item, Link, Note, s, T } from './ui'
 
 type Done = { done: (message: string) => void }
@@ -182,13 +183,19 @@ export function Statement({ done, profile }: Done & { profile: Profile }) {
     [kind, mode] = useState('CSV'),
     [sms, paste] = useState(''),
     [password, unlock] = useState('')
-  const [preview, set] = useState<{ rows: Preview[]; data: string; kind: string }>(),
+  const [preview, set] = useState<{ rows: Preview[]; data: string; kind: string; skipped: number }>(),
     [choices, pick] = useState<Record<string, string>>({})
   const { run, pending, error } = useTask()
   async function load() {
     let data = sms,
       format = kind
-    if (kind !== 'SMS') {
+    if (kind === 'SMS') {
+      data = acceptedLines(sms)
+        .filter((line) => payment(line, account).length)
+        .join('\n')
+      if (!data)
+        throw Error('No completed bank alerts with matching account, amount, date and reference.')
+    } else {
       const result = await getDocumentAsync({
         type: kind === 'CSV' ? ['text/csv', 'text/plain', 'application/vnd.ms-excel'] : 'application/pdf',
       })
@@ -208,7 +215,12 @@ export function Statement({ done, profile }: Done & { profile: Profile }) {
       password,
     })
     pick({})
-    set({ rows, data, kind: format })
+    set({
+      rows,
+      data,
+      kind: format,
+      skipped: kind === 'SMS' ? sms.split(/\n/).filter((line) => line.trim()).length - rows.length : 0,
+    })
   }
   if (preview) {
     const matches = preview.rows.filter((r) => r.match).length
@@ -216,6 +228,7 @@ export function Statement({ done, profile }: Done & { profile: Profile }) {
     return (
       <>
         <T style={s.title}>Review {preview.rows.length} entries</T>
+        {preview.skipped > 0 && <T style={s.sub}>{preview.skipped} alerts filtered or incomplete</T>}
         <T style={s.sub}>
           •• {account} · {matches} matched · {review.length} to review ·{' '}
           {preview.rows.length - matches - review.length} new
@@ -295,7 +308,7 @@ export function Statement({ done, profile }: Done & { profile: Profile }) {
               action={() =>
                 run(async () => {
                   const native = requireOptionalNativeModule<{
-                    read: (suffix: string) => Promise<string[]>
+                    read: (suffix: string) => Promise<Parameters<typeof inboxLines>[0]>
                   }>('BankAlerts')
                   if (!native) throw Error('Install the Android development build or paste alerts below.')
                   if (!/^\d{4}$/.test(account)) throw Error('Enter the last four digits.')
@@ -304,7 +317,9 @@ export function Statement({ done, profile }: Done & { profile: Profile }) {
                     'granted'
                   )
                     throw Error('Permission denied. Paste alerts instead.')
-                  const alerts = await native.read(account)
+                  const alerts = inboxLines(await native.read(account))
+                    .filter((line) => payment(line, account).length)
+                    .slice(-500)
                   if (!alerts.length) throw Error('No matching alerts in 90 days.')
                   paste(alerts.join('\n'))
                 })

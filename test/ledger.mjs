@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
+import { inboxLines } from '../apps/api/dist/sms/filter.js'
 const tokens = []
 async function call(path, body, token = tokens[0], method = body ? 'POST' : 'GET') {
   const r = await fetch('http://127.0.0.1:3200/' + path, {
@@ -29,7 +30,29 @@ try {
   const today = new Date(Date.now() + 19800000).toISOString().slice(0, 10)
   const sample = (name) =>
     readFileSync(new URL('../examples/' + name, import.meta.url), 'utf8').replace(/2026-12-2[12]/g, today)
-  const sms = { kind: 'SMS', data: sample('alerts.txt'), account: '4821', confirm: true }
+  const sms = { kind: 'SMS', data: sample('alerts.txt').trim(), account: '4821', confirm: true }
+  const body = 'A/c XX4821 deposited INR 700 Ref D001'
+  const timestamp = Date.parse('2026-12-20T19:30:00Z')
+  const messages = ['AD-CANBNK-S', 'VM-JIOSMS', 'AX-HDFCBKFAKE', '', '9876543210'].map((sender) => ({
+    sender,
+    body,
+    timestamp,
+  }))
+  const valid = inboxLines(messages)
+  assert.deepEqual(valid, [`[AD-CANBNK-S] ${body} on 2026-12-21`])
+  const mixed = [
+    ...valid,
+    `[VM-AIRTEL] ${sms.data}`,
+    `[AD-FAKE] ${sms.data}`,
+    `[VM-SBIINB-T] Cashback ${sms.data}`,
+    `[AD-ICICIB] ${sms.data} OTP`,
+    '[AD-HDFCBK] Avl bal INR 700',
+  ]
+  const preview = await call('imports', { ...sms, confirm: false, data: mixed.join('\n') })
+  assert.deepEqual(
+    preview.rows.map((r) => [r.reference, r.paise]),
+    [['D001', 70000]],
+  )
   const statement = { ...sms, kind: 'CSV', data: sample('reconciliation.csv') }
   assert.equal((await call('imports', sms)).added, 1)
   await assert.rejects(
