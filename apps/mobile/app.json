@@ -1,0 +1,13 @@
+{
+  "expo":{
+    "name":"Valam",
+    "slug":"valam-ledger",
+    "scheme":"valam-ledger",
+    "version":"0.1.0",
+    "orientation":"portrait",
+    "userInterfaceStyle":"light",
+    "android":{"package":"in.tonypanda.valamledger"},
+    "ios":{"bundleIdentifier":"in.tonypanda.valamledger"},
+    "plugins":["expo-router","expo-secure-store","expo-notifications"]
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "name": "valam-ledger",
+  "private": true,
+  "scripts": {
+    "setup": "npm ci --prefix apps/api && npm ci --prefix apps/mobile",
+    "dev": "node apps/api/dev.mjs",
+    "web": "npm run dev",
+    "check": "npm run build --prefix apps/api && npm run check --prefix apps/mobile"
+  }
+}
