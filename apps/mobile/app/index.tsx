@@ -12,13 +12,13 @@ import { Clock, FileUp, Plus, LogOut } from 'lucide-react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { SessionContext } from '../src/hooks/useauth'
 import { useDailySync } from '../src/hooks/useDailySync'
-import { Navigation } from '../src/navigation'
-import { ThemeProvider } from '../src/theme/ThemeContext'
+import { Dock, Navigation, openFromPanel } from '../src/navigation'
+import { Backdrop, LedgerView } from '../src/components/Design'
 import { pending } from '../src/services/api'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { displayTime, Profile, request, Summary } from '../src/data'
 import { readToken, saveToken, remind, billAlerts } from '../src/device'
-import { Brand, Button, colors, Header, Item, Link, s, T } from '../src/ui'
+import { Brand, Button, Header, Item, Link, T, useUI } from '../src/ui'
 import { ReviewClock } from '../src/ReviewClock'
 import { Welcome } from '../src/Welcome'
 import { Activity, Cash, Statement } from '../src/Tools'
@@ -29,6 +29,8 @@ type Page =
   | 'Home'
   | 'Ask'
   | 'Plan'
+  | 'Forecast'
+  | 'Limits'
   | 'Search'
   | 'Daily review'
   | 'Profile'
@@ -40,6 +42,7 @@ type Page =
   | 'Import history'
   | 'Insights'
 export default function Index() {
+  const { s, colors } = useUI()
   const client = useQueryClient()
   const [page, go] = useState<Page>('Home')
   const [selection, select] = useState('')
@@ -130,7 +133,7 @@ export default function Index() {
     tell(message)
   }
   function render() {
-    if (user.isLoading) return <ActivityIndicator color={colors.pine} />
+    if (user.isLoading) return <ActivityIndicator color={colors.primary} />
     if (user.error)
       return (
         <>
@@ -191,13 +194,17 @@ export default function Index() {
             hint="Manage accounts and remove statements"
             action={() => go('Import history')}
           />
-          <Preferences profile={profile} save={(p) => updated(p, 'Preferences saved.')} logout={logout} />
+          <Preferences
+            profile={profile}
+            save={(p) => updated(p, 'Preferences saved.')}
+            logout={logout}
+          />
         </>
       )
     if (active === 'Import' || active === 'SMS' || active === 'Add cash')
       return (
         <>
-          <Header name={active} back={back} />
+          <Header name={active === 'SMS' ? 'Sync SMS' : active} back={back} />
           {active !== 'Add cash' ? (
             <Statement initial={active === 'SMS' ? 'SMS' : 'CSV'} profile={profile} done={saved} />
           ) : (
@@ -205,8 +212,9 @@ export default function Index() {
           )}
         </>
       )
-    if (ledger.error) return <Link label="Couldn’t load entries. Retry" action={() => ledger.refetch()} />
-    if (!ledger.data) return <ActivityIndicator color={colors.pine} />
+    if (ledger.error)
+      return <Link label="Couldn’t load entries. Retry" action={() => ledger.refetch()} />
+    if (!ledger.data) return <ActivityIndicator color={colors.primary} />
     if (active === 'Home') return null
     if (active === 'Import history')
       return (
@@ -231,14 +239,15 @@ export default function Index() {
       const row = ledger.data.rows.find((r) => r.id === selection)
       return (
         <>
-          <Header name="Transaction" back={back} />
+          <Header name="Payment" back={back} />
           {row && <Detail row={row} data={ledger.data} done={saved} />}
         </>
       )
     }
-    if (active === 'Plan')
+    if (active === 'Plan' || active === 'Forecast' || active === 'Limits')
       return (
         <Plan
+          mode={active}
           profile={profile}
           data={ledger.data}
           refresh={async () => {
@@ -254,18 +263,26 @@ export default function Index() {
   }
   const panel = (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <Backdrop />
       <ScrollView
         ref={scroll}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ flexGrow: 1, padding: 22 }}
+        contentContainerStyle={{
+          flexGrow: 1,
+          paddingHorizontal: 22,
+          paddingTop: 24,
+          paddingBottom: profile?.onboardedAt ? 120 : 28,
+        }}
       >
         {!!notice && (
           <View style={[s.card, { marginBottom: 12 }]}>
             <T>{notice}</T>
           </View>
         )}
-        {['Plan', 'Ask', 'Search'].includes(active) && <Header name="Valam" back={back} />}
+        {['Plan', 'Forecast', 'Limits', 'Ask', 'Search'].includes(active) && (
+          <Header name={active === 'Search' ? 'Search & filters' : active} back={back} />
+        )}
         {render()}
       </ScrollView>
     </KeyboardAvoidingView>
@@ -285,22 +302,57 @@ export default function Index() {
         revision: ledger.dataUpdatedAt,
       }}
     >
-      <ThemeProvider>
+      <LedgerView.Provider value={ledger.data}>
         <Navigation />
+        {!!ledger.error && !ledger.data && active === 'Home' && (
+          <View style={[s.card, { position: 'absolute', top: 90, left: 22, right: 22 }]}>
+            <Link label="Couldn’t load entries. Retry" action={() => ledger.refetch()} />
+            <Link label="Sign out" action={logout} />
+          </View>
+        )}
         {active !== 'Home' && (
           <Modal visible animationType="slide" onRequestClose={back}>
-            <SafeAreaView style={{ flex: 1, backgroundColor: colors.paper }}>{panel}</SafeAreaView>
+            <View style={{ flex: 1, backgroundColor: colors.outside, alignItems: 'center' }}>
+              <SafeAreaView
+                style={{
+                  flex: 1,
+                  width: '100%',
+                  maxWidth: Platform.OS === 'web' ? 420 : undefined,
+                  backgroundColor: colors.background,
+                }}
+              >
+                {panel}
+                {!['Entry', 'Add cash', 'Daily review'].includes(active) && (
+                  <Dock
+                    current={['Plan', 'Limits', 'Forecast'].includes(active) ? 'Budget' : undefined}
+                    open={(name) => {
+                      back()
+                      openFromPanel(name)
+                    }}
+                  />
+                )}
+              </SafeAreaView>
+            </View>
           </Modal>
         )}
         {active === 'Home' && !!notice && (
           <View
             pointerEvents="none"
-            style={[s.card, { position: 'absolute', top: 35, left: 20, right: 20 }]}
+            style={[
+              s.card,
+              {
+                position: 'absolute',
+                bottom: 100,
+                left: 20,
+                right: 20,
+                backgroundColor: colors.primary,
+              },
+            ]}
           >
-            <T>{notice}</T>
+            <T style={{ color: colors.primaryForeground, textAlign: 'center' }}>{notice}</T>
           </View>
         )}
-      </ThemeProvider>
+      </LedgerView.Provider>
     </SessionContext.Provider>
   )
 }

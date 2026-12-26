@@ -9,79 +9,65 @@ import {
   TextStyle,
   StyleProp,
 } from 'react-native'
-import { ArrowLeft, ArrowRight, ChevronRight, Sprout, LucideIcon } from 'lucide-react-native'
-export const colors = {
-  paper: '#faf9f3',
-  ink: '#12392e',
-  pine: '#145944',
-  soft: '#e7eee5',
-  muted: '#64766d',
-  line: '#dce3d9',
-  green: '#107657',
+import { ChevronRight, LucideIcon } from 'lucide-react-native'
+import { useTheme } from './theme/ThemeContext'
+import { fonts, lightColors, darkColors } from './theme/color'
+import { Heading, Label, layout } from './components/Design'
+
+function styles(colors: typeof lightColors) {
+  return StyleSheet.create({
+    row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    between: layout.row,
+    text: {
+      fontFamily: fonts.body,
+      color: colors.foreground,
+      fontSize: 15,
+      fontWeight: '300',
+      fontVariant: ['tabular-nums'],
+    },
+    bold: { fontWeight: '600' },
+    title: { fontFamily: fonts.display, fontSize: 22, fontWeight: '500', lineHeight: 26 },
+    amount: { fontFamily: fonts.display, fontSize: 46, fontWeight: '600', lineHeight: 51 },
+    sub: { fontSize: 13, lineHeight: 18, color: colors.mutedForeground },
+    circle: { ...layout.center, width: 40, height: 40, borderRadius: 20, backgroundColor: colors.muted },
+    button: {
+      ...layout.button,
+      minHeight: 52,
+      backgroundColor: colors.primary,
+      flexDirection: 'row',
+      gap: 8,
+      paddingHorizontal: 14,
+    },
+    card: { ...layout.card, backgroundColor: colors.muted },
+    input: {
+      ...layout.input,
+      backgroundColor: colors.card,
+      color: colors.foreground,
+      borderColor: colors.line,
+    },
+    item: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 14,
+      minHeight: 58,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.muted,
+      paddingVertical: 6,
+    },
+  })
 }
-export const type = {
-  text: 'DMSans_500Medium',
-  bold: 'DMSans_700Bold',
-  serif: 'Fraunces_500Medium',
-  logo: 'Fraunces_700Bold',
+const light = styles(lightColors),
+  dark = styles(darkColors)
+export function useUI() {
+  const { colors, dark: isDark } = useTheme()
+  return { colors, s: isDark ? dark : light }
 }
-export const s = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: 9 },
-  between: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  text: { fontFamily: type.text, color: colors.ink, fontSize: 15 },
-  bold: { fontFamily: type.bold },
-  title: { fontSize: 34, fontFamily: type.serif, letterSpacing: -1.4, lineHeight: 39 },
-  amount: { fontSize: 51, fontFamily: type.serif, letterSpacing: -2 },
-  sub: { fontSize: 14, lineHeight: 21, color: colors.muted },
-  circle: {
-    width: 40,
-    height: 40,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.soft,
-  },
-  button: {
-    minHeight: 54,
-    borderRadius: 18,
-    backgroundColor: colors.pine,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 9,
-    paddingHorizontal: 12,
-  },
-  card: { padding: 18, backgroundColor: colors.soft, borderRadius: 20, gap: 10 },
-  input: {
-    fontFamily: type.text,
-    color: colors.ink,
-    backgroundColor: '#fffef9',
-    borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: 15,
-    paddingHorizontal: 15,
-    height: 53,
-    fontSize: 16,
-  },
-  item: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 11,
-    minHeight: 66,
-    borderBottomColor: colors.line,
-    borderBottomWidth: 1,
-  },
-})
 export function T({ children, style }: { children: ReactNode; style?: StyleProp<TextStyle> }) {
+  const { s } = useUI()
   return <Text style={[s.text, style]}>{children}</Text>
 }
 export function Brand() {
-  return (
-    <View style={s.row}>
-      <Sprout color={colors.pine} size={30} />
-      <T style={{ fontFamily: type.logo, fontSize: 29, letterSpacing: -1.3 }}>Valam</T>
-    </View>
-  )
+  return <Label kind="heading">Valam</Label>
 }
 export function Dot({
   icon: Icon,
@@ -92,7 +78,8 @@ export function Dot({
   onPress?: () => void
   label?: string
 }) {
-  const content = <Icon size={20} color={colors.ink} />
+  const { s, colors } = useUI()
+  const content = <Icon size={20} color={colors.foreground} />
   return onPress ? (
     <Pressable accessibilityRole="button" accessibilityLabel={label} style={s.circle} onPress={onPress}>
       {content}
@@ -103,17 +90,15 @@ export function Dot({
 }
 export function Header({ name, back }: { name: string; back: () => void }) {
   return (
-    <View style={[s.between, { marginBottom: 22 }]}>
-      <Dot label="Back" icon={ArrowLeft} onPress={back} />
-      <T style={[s.bold, { fontSize: 18 }]}>{name}</T>
-      <View style={{ width: 40 }} />
+    <View style={{ marginBottom: 28 }}>
+      <Heading back={back}>{name}</Heading>
     </View>
   )
 }
 export function Button({
   label,
   action,
-  icon: Icon = ArrowRight,
+  icon: Icon,
   disabled = false,
 }: {
   label: string
@@ -121,6 +106,7 @@ export function Button({
   icon?: LucideIcon
   disabled?: boolean
 }) {
+  const { s, colors } = useUI()
   return (
     <Pressable
       accessibilityRole="button"
@@ -128,30 +114,36 @@ export function Button({
       onPress={action}
       style={({ pressed }) => [s.button, { opacity: disabled || pressed ? 0.65 : 1 }]}
     >
-      <T style={[s.bold, { color: 'white', fontSize: 16 }]}>{label}</T>
-      <Icon size={18} color="white" />
+      <T style={[s.bold, { color: colors.primaryForeground, fontSize: 15 }]}>{label}</T>
+      {Icon && <Icon size={18} color={colors.primaryForeground} />}
     </Pressable>
   )
 }
 export function Link({ label, action }: { label: string; action: () => void }) {
+  const { s, colors } = useUI()
   return (
     <Pressable
       accessibilityRole="button"
       style={{ paddingVertical: 13, alignItems: 'center' }}
       onPress={action}
     >
-      <T style={[s.bold, { fontSize: 14 }]}>{label}</T>
+      <T style={[s.bold, { fontSize: 15, color: colors.primary }]}>{label}</T>
     </Pressable>
   )
 }
-export function Field({ label, ...props }: TextInputProps & { label: string }) {
+export function Field({
+  label,
+  hideLabel,
+  ...props
+}: TextInputProps & { label: string; hideLabel?: boolean }) {
+  const { s, colors } = useUI()
   return (
     <View style={{ gap: 7, marginBottom: 15 }}>
-      <T style={[s.bold, { fontSize: 13 }]}>{label}</T>
+      {!hideLabel && <T style={[s.bold, { fontSize: 13 }]}>{label}</T>}
       <TextInput
         style={s.input}
         accessibilityLabel={label}
-        placeholderTextColor={colors.muted}
+        placeholderTextColor={colors.mutedForeground}
         {...props}
       />
     </View>
@@ -170,6 +162,7 @@ export function Item({
   value?: string
   action?: () => void
 }) {
+  const { s, colors } = useUI()
   return (
     <Pressable disabled={!action} onPress={action} style={s.item}>
       <Dot icon={icon} />
@@ -177,10 +170,15 @@ export function Item({
         <T style={s.bold}>{title}</T>
         <T style={[s.sub, { fontSize: 12 }]}>{hint}</T>
       </View>
-      {value ? <T style={s.bold}>{value}</T> : <ChevronRight size={17} color={colors.pine} />}
+      {value ? <T style={s.bold}>{value}</T> : <ChevronRight size={17} color={colors.primary} />}
     </Pressable>
   )
 }
 export function Note({ value }: { value: string }) {
-  return value ? <T style={{ marginVertical: 10, color: '#9a3e2d' }}>{value}</T> : null
+  const { colors } = useUI()
+  return value ? (
+    <T style={{ marginVertical: 10, color: colors.foreground === '#101a33' ? '#9a3e2d' : '#ffbcb0' }}>
+      {value}
+    </T>
+  ) : null
 }

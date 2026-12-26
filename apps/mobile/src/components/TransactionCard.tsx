@@ -1,15 +1,23 @@
 import React from 'react'
-import { View, Text, StyleSheet, TouchableOpacity, Alert } from 'react-native'
-import { ArrowUpRight, ArrowDownLeft, Sparkles } from 'lucide-react-native'
+import { View, TouchableOpacity, Alert } from 'react-native'
 import { useTheme } from '../theme/ThemeContext'
-import { categoryMeta } from '../theme/categories'
-import { fonts } from '../theme/color'
+import { Label, layout } from './Design'
+import { money, type Entry, type Summary } from '../data'
 
+const shades = [
+  ['#0f52ba', '#ffffff'],
+  ['#ffff99', '#0f52ba'],
+  ['#cfe0ff', '#0a3a86'],
+  ['#ffe766', '#0a3a86'],
+  ['#0a2f6e', '#ffff99'],
+  ['#fff6b8', '#0f52ba'],
+  ['#7fa6ea', '#08234f'],
+]
 interface BankAccountInfo {
   bankName: string
   accountType?: string
 }
-interface Transaction {
+export interface Transaction {
   id: string
   description: string
   amount: number
@@ -17,6 +25,7 @@ interface Transaction {
   category: string
   categorySource: 'AI' | 'MANUAL' | 'STATEMENT'
   hasTime?: boolean
+  note?: string
   dateTime: string
   bankAccount?: BankAccountInfo
 }
@@ -26,22 +35,40 @@ interface Props {
   onPress?: (transaction: Transaction) => void
 }
 
-function formatInr(paise: number, isIncome: boolean) {
-  const rupees = Math.abs(paise) / 100
-  const formatted = rupees.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-  return `${isIncome ? '+' : '−'} ₹${formatted}`
+// Search and account previews can include entries outside the currently loaded activity page.
+export function payment(row: Entry, accounts: Summary['accounts']): Transaction {
+  const bank = accounts.find((a) => a.suffix === row.account)
+  return {
+    id: row.id,
+    description: row.merchant,
+    amount: Math.abs(row.paise),
+    note: row.note,
+    type: (row.smsType ?? (row.paise > 0 ? 'INCOME' : 'EXPENSE')) as Transaction['type'],
+    category: row.category === 'Bills' ? 'UTILITIES' : row.category.toUpperCase(),
+    categorySource: (row.classification?.categorySource ??
+      (row.source === 'Statement' ? 'STATEMENT' : 'MANUAL')) as Transaction['categorySource'],
+    dateTime: row.recordedAt,
+    hasTime: row.source !== 'Statement',
+    bankAccount: { bankName: row.account ? `${bank?.name || 'Bank'} ••${row.account}` : 'Cash' },
+  }
 }
 
-// No delete button in the new design — long-press keeps the feature without cluttering the row.
 export default function TransactionCard({ transaction, onDelete, onPress }: Props) {
   const { colors } = useTheme()
   const isIncome = transaction.type === 'INCOME'
-  const meta = categoryMeta(transaction.category)
-  const dateLabel = new Date(transaction.dateTime).toLocaleDateString('en-IN', {
-    day: 'numeric',
-    month: 'short',
-  })
-
+  const name = transaction.description || 'Payment'
+  const [backgroundColor, color] = shades[Array.from(name).reduce((a, x) => a + x.charCodeAt(0), 0) % 7]
+  const date = new Date(transaction.dateTime)
+  const elapsed = Date.now() - date.getTime()
+  const dateLabel = transaction.hasTime
+    ? elapsed >= 0 && elapsed < 60000
+      ? 'Now'
+      : date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })
+    : date.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
+  const category = transaction.category
+    .replace(/_/g, ' ')
+    .toLowerCase()
+    .replace(/(^|\s)\S/g, (x) => x.toUpperCase())
   const confirmDelete = () => {
     if (!onDelete) return
     Alert.alert('Delete Transaction', 'Are you sure you want to delete this transaction?', [
@@ -52,92 +79,37 @@ export default function TransactionCard({ transaction, onDelete, onPress }: Prop
 
   return (
     <TouchableOpacity
-      style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}
+      accessibilityRole="button"
+      style={[layout.row, { gap: 14, paddingVertical: 10 }]}
       activeOpacity={onPress ? 0.7 : 1}
       onPress={() => onPress?.(transaction)}
       onLongPress={onDelete ? confirmDelete : undefined}
     >
-      <View style={[styles.iconWrap, { backgroundColor: meta.color + '20' }]}>
-        {isIncome ? (
-          <ArrowDownLeft size={16} color={meta.color} />
-        ) : (
-          <ArrowUpRight size={16} color={meta.color} />
-        )}
+      <View style={[layout.center, { width: 44, height: 44, borderRadius: 22, backgroundColor }]}>
+        <Label kind="bold" style={{ color }}>
+          {Array.from(name)[0]}
+        </Label>
       </View>
-
-      <View style={styles.middle}>
-        <Text
-          style={[styles.desc, { color: colors.foreground, fontFamily: fonts.bodySemi }]}
+      <View style={[layout.col, { flex: 1 }]}>
+        <Label numberOfLines={1}>{name}</Label>
+        <Label kind="small" numberOfLines={1}>
+          {dateLabel} · {transaction.bankAccount?.bankName.split(' ')[0] ?? 'Unknown'}
+        </Label>
+      </View>
+      <View style={[layout.col, { alignItems: 'flex-end', maxWidth: '42%' }]}>
+        <Label
+          kind="bold"
           numberOfLines={1}
+          adjustsFontSizeToFit
+          style={{ color: isIncome ? colors.primary : colors.foreground }}
         >
-          {isIncome ? 'From ' : transaction.type === 'TRANSFER' ? 'Transfer · ' : 'To '}
-          {transaction.description}
-        </Text>
-        <Text style={[styles.sub, { color: colors.mutedForeground, fontFamily: fonts.body }]}>
-          {transaction.bankAccount?.bankName ?? 'Unknown Account'} · {dateLabel}
-          {transaction.hasTime
-            ? ' · ' +
-              new Date(transaction.dateTime).toLocaleTimeString('en-IN', {
-                hour: 'numeric',
-                minute: '2-digit',
-              })
-            : ''}
-        </Text>
-        <View style={styles.badgeRow}>
-          <View style={[styles.catChip, { backgroundColor: meta.color + '20' }]}>
-            <Text style={[styles.catChipText, { color: meta.color, fontFamily: fonts.bodySemi }]}>
-              {meta.label}
-            </Text>
-          </View>
-          {transaction.categorySource === 'AI' ? (
-            <View style={styles.engineRow}>
-              <Sparkles size={9} color={colors.mutedForeground} />
-              <Text
-                style={[styles.engineText, { color: colors.mutedForeground, fontFamily: fonts.body }]}
-              >
-                {' '}
-                AI
-              </Text>
-            </View>
-          ) : (
-            <Text style={[styles.engineText, { color: colors.mutedForeground, fontFamily: fonts.body }]}>
-              {transaction.categorySource === 'STATEMENT' ? 'Statement' : 'Manual'}
-            </Text>
-          )}
-        </View>
+          {isIncome ? '+' : '−'}
+          {money(transaction.amount)}
+        </Label>
+        <Label kind="small" numberOfLines={1}>
+          {category}
+        </Label>
       </View>
-
-      <Text
-        style={[
-          styles.amount,
-          { color: isIncome ? '#107657' : colors.foreground, fontFamily: fonts.monoSemi },
-        ]}
-      >
-        {formatInr(transaction.amount, isIncome)}
-      </Text>
     </TouchableOpacity>
   )
 }
-
-const styles = StyleSheet.create({
-  card: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    borderRadius: 16,
-    borderWidth: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    marginBottom: 8,
-  },
-  iconWrap: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  middle: { flex: 1, minWidth: 0 },
-  desc: { fontSize: 14 },
-  sub: { fontSize: 11, marginTop: 2 },
-  badgeRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 5 },
-  catChip: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 },
-  catChipText: { fontSize: 10 },
-  engineRow: { flexDirection: 'row', alignItems: 'center' },
-  engineText: { fontSize: 10 },
-  amount: { fontSize: 14, flexShrink: 0 },
-})

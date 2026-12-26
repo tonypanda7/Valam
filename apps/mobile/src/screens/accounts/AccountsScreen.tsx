@@ -1,12 +1,15 @@
 import React, { useState, useCallback } from 'react'
-import { View, Text, FlatList, StyleSheet, Alert, ActivityIndicator } from 'react-native'
+import { View, FlatList, Alert, ActivityIndicator } from 'react-native'
 import { useFocusEffect } from '@react-navigation/native'
 import { bankAPI } from '../../services/api'
 import BankAccountCard from '../../components/BankAccountCard'
-import EmptyState from '../../components/EmptyState'
-import AmountText from '../../components/AmountText'
+import { useAuth } from '../../hooks/useauth'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { Button } from '../../ui'
+import { Label, layout } from '../../components/Design'
+import { signed } from '../../data'
+
 import { useTheme } from '../../theme/ThemeContext'
-import { fonts } from '../../theme/color'
 
 export default function AccountsScreen() {
   const { colors } = useTheme()
@@ -61,88 +64,27 @@ export default function AccountsScreen() {
     .filter((a) => a.accountType !== 'CASH')
     .reduce((sum, acc) => sum + acc.balance, 0)
 
-  if (loading && accounts.length === 0) {
-    return (
-      <View style={[styles.loader, { backgroundColor: colors.background }]}>
-        <ActivityIndicator size="large" color="#407665" />
-      </View>
-    )
-  }
-
+  const { tools } = useAuth()
+  const { bottom } = useSafeAreaInsets()
+  if (loading && !accounts.length) return <ActivityIndicator color={colors.primary} />
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
-      {accounts.length > 0 && (
-        <View
-          style={[
-            styles.summaryCard,
-            {
-              backgroundColor: colors.foreground === '#FAFAFA' ? colors.card : '#12392e',
-              borderColor: colors.border,
-              borderWidth: colors.foreground === '#FAFAFA' ? 1 : 0,
-            },
-          ]}
-        >
-          <Text style={styles.summaryLabel}>Total Bank Balance</Text>
-          <AmountText paise={totalBalance} style={styles.summaryBalance} />
+    <FlatList
+      data={accounts}
+      keyExtractor={(item) => item.id}
+      refreshing={loading}
+      onRefresh={fetchAccounts}
+      contentContainerStyle={{ paddingHorizontal: 22, paddingBottom: 120 + bottom }}
+      ListEmptyComponent={<Label>No accounts connected</Label>}
+      renderItem={({ item }) => <BankAccountCard account={item} onDelete={handleDeleteAccount} />}
+      ListFooterComponent={
+        <View style={{ gap: 28, marginTop: 28 }}>
+          <View style={layout.row}>
+            <Label>Total bank balance</Label>
+            <Label kind="bold">{signed(totalBalance)}</Label>
+          </View>
+          <Button label="Add or rename account" action={() => tools('Import history')} />
         </View>
-      )}
-
-      <FlatList
-        data={accounts}
-        keyExtractor={(item: any) => item.id}
-        refreshing={loading}
-        onRefresh={fetchAccounts}
-        contentContainerStyle={styles.listContent}
-        ListEmptyComponent={
-          <EmptyState
-            icon="🏦"
-            title="No accounts connected"
-            message="Configure SMS Sync under Settings to auto-sync transactions and bank accounts."
-          />
-        }
-        renderItem={({ item }: any) => <BankAccountCard account={item} onDelete={handleDeleteAccount} />}
-      />
-    </View>
+      }
+    />
   )
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  loader: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  summaryCard: {
-    backgroundColor: '#12392e',
-    margin: 16,
-    marginBottom: 8,
-    padding: 20,
-    borderRadius: 16,
-    shadowColor: '#12392e',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
-    elevation: 4,
-  },
-  summaryLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#94a3b8',
-    letterSpacing: 1,
-    textTransform: 'uppercase',
-    marginBottom: 4,
-  },
-  summaryBalance: {
-    fontSize: 28,
-    fontWeight: '700',
-    color: '#ffffff',
-  },
-  listContent: {
-    padding: 16,
-    paddingTop: 8,
-    paddingBottom: 32,
-  },
-})

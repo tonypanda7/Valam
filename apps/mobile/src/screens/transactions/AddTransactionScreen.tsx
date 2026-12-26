@@ -1,10 +1,8 @@
 import React, { useState, useEffect } from 'react'
 import {
   View,
-  Text,
   TextInput,
-  StyleSheet,
-  TouchableOpacity,
+  Pressable,
   Alert,
   ActivityIndicator,
   ScrollView,
@@ -13,25 +11,27 @@ import {
 } from 'react-native'
 import { bankAPI, transactionAPI } from '../../services/api'
 import { useTheme } from '../../theme/ThemeContext'
-import { lightColors } from '../../theme/color'
-import AmountText from '../../components/AmountText'
-
+import { Label, Pills, layout } from '../../components/Design'
+import { BLUE, YELLOW, fonts } from '../../theme/color'
+import { Button } from '../../ui'
+import { signed } from '../../data'
 const CATEGORIES = [
-  { label: '🍔 Food', value: 'FOOD' },
-  { label: '🚗 Transport', value: 'TRANSPORT' },
-  { label: '🛍️ Shopping', value: 'SHOPPING' },
-  { label: '💊 Health', value: 'HEALTH' },
-  { label: '💡 Utilities', value: 'UTILITIES' },
-  { label: '🎬 Entertainment', value: 'ENTERTAINMENT' },
-  { label: '💰 Salary', value: 'SALARY' },
-  { label: '📈 Investment', value: 'INVESTMENT' },
-  { label: '🔄 Transfer', value: 'TRANSFER' },
-  { label: '📦 Other', value: 'OTHER' },
+  { label: 'Food', value: 'FOOD' },
+  { label: 'Transport', value: 'TRANSPORT' },
+  { label: 'Shopping', value: 'SHOPPING' },
+  { label: 'Bills', value: 'UTILITIES' },
+  { label: 'Health', value: 'HEALTH' },
+  { label: 'Entertainment', value: 'ENTERTAINMENT' },
+  { label: 'Salary', value: 'SALARY' },
+  { label: 'Investment', value: 'INVESTMENT' },
+  { label: 'Transfer', value: 'TRANSFER' },
+  { label: 'Other', value: 'OTHER' },
 ]
 
 export default function AddTransactionScreen({ navigation, route }: any) {
   const { colors } = useTheme()
-  const styles = makeStyles(colors)
+  const [choosing, setChoosing] = useState(false)
+  const [notesOpen, setNotesOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [accounts, setAccounts] = useState<any[]>([])
   const [loadingAccounts, setLoadingAccounts] = useState(true)
@@ -115,307 +115,179 @@ export default function AddTransactionScreen({ navigation, route }: any) {
     }
   }
 
-  const previewPaise = Math.round((parseFloat(amount) || 0) * 100)
-
-  if (loadingAccounts) {
-    return (
-      <View style={styles.centered}>
-        <ActivityIndicator size="large" color="#407665" />
-      </View>
-    )
-  }
-
+  const amountSize = Math.min(46, 350 / Math.max(1, amount.length))
+  const account = accounts.find((a) => a.id === bankAccountId)
+  const input = [
+    layout.input,
+    { color: colors.foreground, borderColor: colors.line, backgroundColor: colors.card },
+  ]
+  const accountName = (a: any) =>
+    a.accountType === 'CASH' ? a.bankName : a.bankName + ' ••' + a.accountNumber.slice(-4)
+  if (loadingAccounts) return <ActivityIndicator color={colors.primary} />
   return (
-    <KeyboardAvoidingView
-      style={{ flex: 1, backgroundColor: colors.background }}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-    >
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
       <ScrollView
-        style={styles.container}
-        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ gap: 28, paddingHorizontal: 22, paddingBottom: 64 }}
         keyboardShouldPersistTaps="handled"
       >
-        {/* Transaction Type Picker */}
-        <Text style={styles.label}>Transaction Type</Text>
-        <View style={styles.toggleRow}>
-          {(['EXPENSE', 'INCOME', 'TRANSFER'] as const).map((t) => (
-            <TouchableOpacity
-              key={t}
-              style={[styles.toggleBtn, type === t && styles.activeToggle]}
-              onPress={() => {
-                setType(t)
-                if (t === 'INCOME') setCategory('SALARY')
-                else if (t === 'TRANSFER') setCategory('TRANSFER')
-                else setCategory('OTHER')
-              }}
-            >
-              <Text style={[styles.toggleText, type === t && styles.activeToggleText]}>{t}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-
-        {/* Account Selector */}
-        <Text style={styles.label}>Select Bank Account</Text>
+        <Pills
+          items={['EXPENSE', 'INCOME', 'TRANSFER'] as const}
+          selected={type}
+          format={(v) => v[0] + v.slice(1).toLowerCase()}
+          onSelect={(t) => {
+            setType(t)
+            if (t === 'INCOME') setCategory('SALARY')
+            else if (t === 'TRANSFER') setCategory('TRANSFER')
+            else setCategory('OTHER')
+          }}
+        />
         {accounts.length === 0 ? (
-          <View style={styles.warningContainer}>
-            <Text style={styles.warningText}>
-              ⚠️ No bank accounts found. Please link an account first.
-            </Text>
-          </View>
+          <Label>No bank accounts found. Please link an account first.</Label>
         ) : (
-          <View style={styles.accountSelector}>
-            {accounts.map((acc: any) => (
-              <TouchableOpacity
-                key={acc.id}
-                style={[styles.accountOption, bankAccountId === acc.id && styles.selectedOption]}
-                onPress={() => setBankAccountId(acc.id)}
-              >
-                <View style={styles.optionHeader}>
-                  <Text style={styles.optionText}>{acc.bankName}</Text>
-                  <Text style={styles.optionSub}>
-                    {acc.accountType === 'CASH' ? 'Wallet' : '•••• ' + acc.accountNumber.slice(-4)}
-                  </Text>
-                </View>
-                <Text style={styles.optionBalance}>Balance: ₹{(acc.balance / 100).toFixed(2)}</Text>
-              </TouchableOpacity>
-            ))}
+          <View style={layout.col}>
+            <Pressable
+              accessibilityLabel="Account"
+              accessibilityRole="button"
+              accessibilityState={{ expanded: choosing }}
+              onPress={() => setChoosing(!choosing)}
+              style={[
+                layout.input,
+                layout.row,
+                { borderColor: colors.line, backgroundColor: colors.card },
+              ]}
+            >
+              <Label>{account ? accountName(account) : 'Select account'}</Label>
+              <Label>⌄</Label>
+            </Pressable>
+            {choosing &&
+              accounts.map((a) => (
+                <Pressable
+                  key={a.id}
+                  style={[
+                    layout.row,
+                    layout.button,
+                    {
+                      paddingHorizontal: 12,
+                      backgroundColor: a.id === bankAccountId ? YELLOW : colors.muted,
+                    },
+                  ]}
+                  onPress={() => {
+                    setBankAccountId(a.id)
+                    setChoosing(false)
+                  }}
+                >
+                  <Label style={a.id === bankAccountId && { color: BLUE }}>{accountName(a)}</Label>
+                  <Label kind="small" style={a.id === bankAccountId && { color: BLUE }}>
+                    {a.balance == null ? '—' : signed(a.balance)}
+                  </Label>
+                </Pressable>
+              ))}
           </View>
         )}
-
-        {/* Amount Input */}
-        <Text style={styles.label}>Amount (₹)</Text>
-        <View style={styles.amountInputContainer}>
-          <TextInput
-            style={styles.input}
-            placeholder="0.00"
-            keyboardType="decimal-pad"
-            value={amount}
-            onChangeText={setAmount}
-          />
-          {previewPaise > 0 && (
-            <View style={styles.previewContainer}>
-              <Text style={styles.previewLabel}>Preview: </Text>
-              <AmountText paise={previewPaise} type={type} showSign />
-            </View>
-          )}
+        <View style={{ alignItems: 'center', gap: 4 }}>
+          <Label kind="small">Enter amount</Label>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
+            <Label kind="hero" style={{ fontSize: amountSize }}>
+              ₹
+            </Label>
+            <TextInput
+              accessibilityLabel="Amount"
+              keyboardType="decimal-pad"
+              value={amount}
+              onChangeText={setAmount}
+              placeholder="0"
+              placeholderTextColor={colors.foreground}
+              style={{
+                fontSize: amountSize,
+                fontWeight: '600',
+                fontFamily: fonts.display,
+                color: colors.foreground,
+                padding: 0,
+                width: Math.min(240, Math.max(1, amount.length) * amountSize * 0.67),
+              }}
+            />
+          </View>
         </View>
-
-        {/* Description Input */}
-        <Text style={styles.label}>Description</Text>
+        <Pills items={['50', '100', '500', '1000']} format={(v) => '₹' + v} onSelect={setAmount} />
         <TextInput
-          style={styles.input}
-          placeholder="e.g., Grocery store, salary deposit"
+          style={input}
+          accessibilityLabel="Description"
+          placeholderTextColor={colors.mutedForeground}
+          placeholder="What was it for?"
           value={description}
           onChangeText={setDescription}
         />
-
-        {/* Category Selection */}
-        <Text style={styles.label}>Category</Text>
-        <View style={styles.categoriesGrid}>
+        <ScrollView horizontal contentContainerStyle={{ gap: 8 }}>
           {CATEGORIES.map((cat) => (
-            <TouchableOpacity
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: category === cat.value }}
               key={cat.value}
-              style={[styles.categoryChip, category === cat.value && styles.activeCategoryChip]}
               onPress={() => setCategory(cat.value)}
+              style={[
+                layout.button,
+                {
+                  backgroundColor: category === cat.value ? YELLOW : colors.muted,
+                  paddingHorizontal: 12,
+                },
+              ]}
             >
-              <Text
-                style={[styles.categoryChipText, category === cat.value && styles.activeCategoryChipText]}
-              >
+              <Label style={category === cat.value && { color: BLUE, fontWeight: '600' }}>
                 {cat.label}
-              </Text>
-            </TouchableOpacity>
+              </Label>
+            </Pressable>
+          ))}
+        </ScrollView>
+        <View style={{ gap: 8 }}>
+          {['123', '456', '789', '.0⌫'].map((row) => (
+            <View key={row} style={layout.row}>
+              {Array.from(row).map((k) => (
+                <Pressable
+                  key={k}
+                  accessibilityRole="button"
+                  accessibilityLabel={k === '⌫' ? 'Backspace' : k}
+                  onPress={() =>
+                    setAmount((v) =>
+                      k === '⌫' ? v.slice(0, -1) : k === '.' && v.includes('.') ? v : v + k,
+                    )
+                  }
+                  style={[layout.button, { flex: 1, backgroundColor: colors.muted }]}
+                >
+                  <Label style={{ fontSize: 20, lineHeight: 25 }}>{k}</Label>
+                </Pressable>
+              ))}
+            </View>
           ))}
         </View>
-
-        {/* Notes Input */}
-        <Text style={styles.label}>Notes (Optional)</Text>
-        <TextInput
-          style={[styles.input, { height: 80, textAlignVertical: 'top' }]}
-          placeholder="Add details..."
-          multiline
-          value={note}
-          onChangeText={setNote}
-        />
-
-        {/* Submit Button */}
-        <TouchableOpacity
-          style={[styles.submitBtn, (accounts.length === 0 || loading) && styles.disabledBtn]}
-          onPress={handleSubmit}
-          disabled={loading || accounts.length === 0}
-        >
-          {loading ? (
-            <ActivityIndicator color="#fff" />
+        <View style={{ gap: 12 }}>
+          <Label kind="small">
+            {CATEGORIES.find((c) => c.value === category)?.label} ·{' '}
+            {type === 'INCOME' ? '+' : type === 'EXPENSE' ? '−' : ''}
+            {signed(Math.round((parseFloat(amount) || 0) * 100))}
+          </Label>
+          {notesOpen ? (
+            <TextInput
+              style={[...input, { height: 80 }]}
+              accessibilityLabel="Notes"
+              placeholderTextColor={colors.mutedForeground}
+              placeholder="Notes (optional)"
+              multiline
+              value={note}
+              onChangeText={setNote}
+            />
           ) : (
-            <Text style={styles.submitBtnText}>Save Transaction</Text>
+            <Pressable onPress={() => setNotesOpen(true)}>
+              <Label style={{ color: colors.primary }}>+ Add a note</Label>
+            </Pressable>
           )}
-        </TouchableOpacity>
+          <Button
+            label={loading ? 'Saving…' : 'Save entry'}
+            action={handleSubmit}
+            disabled={loading || !accounts.length}
+          />
+        </View>
       </ScrollView>
     </KeyboardAvoidingView>
   )
 }
-
-const makeStyles = (colors: typeof lightColors) =>
-  StyleSheet.create({
-    container: {
-      flex: 1,
-      backgroundColor: colors.background,
-    },
-    scrollContent: {
-      padding: 16,
-      paddingBottom: 40,
-    },
-    centered: {
-      flex: 1,
-      justifyContent: 'center',
-      alignItems: 'center',
-      backgroundColor: colors.background,
-    },
-    label: {
-      fontSize: 14,
-      fontWeight: '700',
-      color: colors.foreground,
-      marginTop: 18,
-      marginBottom: 8,
-      textTransform: 'uppercase',
-      letterSpacing: 0.5,
-    },
-    toggleRow: {
-      flexDirection: 'row',
-      gap: 8,
-    },
-    toggleBtn: {
-      flex: 1,
-      padding: 14,
-      backgroundColor: colors.card,
-      borderRadius: 12,
-      alignItems: 'center',
-      borderWidth: 1,
-      borderColor: colors.border,
-    },
-    activeToggle: {
-      backgroundColor: colors.foreground,
-      borderColor: colors.foreground,
-    },
-    toggleText: {
-      fontSize: 13,
-      fontWeight: '600',
-      color: colors.mutedForeground,
-    },
-    activeToggleText: {
-      color: colors.card,
-    },
-    accountSelector: {
-      backgroundColor: colors.card,
-      borderWidth: 1,
-      borderColor: colors.border,
-      borderRadius: 12,
-      overflow: 'hidden',
-    },
-    accountOption: {
-      padding: 14,
-      borderBottomWidth: 1,
-      borderBottomColor: '#f1f5f9',
-    },
-    selectedOption: {
-      backgroundColor: colors.muted,
-      borderLeftWidth: 4,
-      borderLeftColor: '#407665',
-    },
-    optionHeader: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      marginBottom: 4,
-    },
-    optionText: {
-      fontWeight: '600',
-      fontSize: 14,
-      color: colors.foreground,
-    },
-    optionSub: {
-      fontSize: 12,
-      color: colors.mutedForeground,
-    },
-    optionBalance: {
-      fontSize: 12,
-      color: colors.mutedForeground,
-    },
-    warningContainer: {
-      backgroundColor: '#fff1f2',
-      padding: 16,
-      borderRadius: 12,
-      borderWidth: 1,
-      borderColor: '#ffe4e6',
-    },
-    warningText: {
-      color: '#e11d48',
-      fontSize: 13,
-      fontWeight: '500',
-    },
-    input: {
-      borderWidth: 1,
-      borderColor: colors.border,
-      borderRadius: 12,
-      padding: 14,
-      fontSize: 15,
-      backgroundColor: colors.card,
-      color: colors.foreground,
-    },
-    amountInputContainer: {
-      gap: 8,
-    },
-    previewContainer: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      paddingLeft: 4,
-    },
-    previewLabel: {
-      fontSize: 13,
-      color: colors.mutedForeground,
-    },
-    categoriesGrid: {
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      gap: 8,
-    },
-    categoryChip: {
-      backgroundColor: colors.card,
-      paddingHorizontal: 14,
-      paddingVertical: 10,
-      borderRadius: 99,
-      borderWidth: 1,
-      borderColor: colors.border,
-    },
-    activeCategoryChip: {
-      backgroundColor: colors.muted,
-      borderColor: '#407665',
-    },
-    categoryChipText: {
-      fontSize: 13,
-      fontWeight: '500',
-      color: colors.mutedForeground,
-    },
-    activeCategoryChipText: {
-      color: colors.foreground,
-      fontWeight: '600',
-    },
-    submitBtn: {
-      backgroundColor: colors.foreground,
-      borderRadius: 12,
-      padding: 16,
-      alignItems: 'center',
-      marginTop: 32,
-      shadowColor: colors.foreground,
-      shadowOffset: { width: 0, height: 2 },
-      shadowOpacity: 0.1,
-      shadowRadius: 4,
-      elevation: 2,
-    },
-    disabledBtn: {
-      backgroundColor: '#cbd5e1',
-    },
-    submitBtnText: {
-      color: colors.card,
-      fontWeight: '600',
-      fontSize: 16,
-    },
-  })

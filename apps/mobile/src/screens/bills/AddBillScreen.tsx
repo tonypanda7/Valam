@@ -118,7 +118,7 @@ export default function AddBillScreen({ navigation }: any) {
 
   return (
     <KeyboardAvoidingView
-      style={{ flex: 1, backgroundColor: colors.background }}
+      style={{ flex: 1, backgroundColor: 'transparent' }}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
       <ScrollView
@@ -126,11 +126,10 @@ export default function AddBillScreen({ navigation }: any) {
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
       >
-        <Text style={styles.iconDisplay}>📅</Text>
-
         <View style={styles.formGroup}>
-          <Text style={styles.label}>Bill Name *</Text>
+          <Text style={styles.label}>Name *</Text>
           <TextInput
+            placeholderTextColor={colors.mutedForeground}
             style={styles.input}
             placeholder="e.g. Electricity Bill, Rent, Netflix"
             value={name}
@@ -141,6 +140,7 @@ export default function AddBillScreen({ navigation }: any) {
         <View style={styles.formGroup}>
           <Text style={styles.label}>Amount (₹) *</Text>
           <TextInput
+            placeholderTextColor={colors.mutedForeground}
             style={styles.input}
             placeholder="e.g. 1500"
             value={amount}
@@ -150,7 +150,7 @@ export default function AddBillScreen({ navigation }: any) {
         </View>
 
         <View style={styles.formGroup}>
-          <Text style={styles.label}>First Due Date *</Text>
+          <Text style={styles.label}>Due date *</Text>
           <TouchableOpacity style={styles.datePicker} onPress={openCalendar} activeOpacity={0.75}>
             <Text style={[styles.datePickerText, !dueDate && styles.datePickerPlaceholder]}>
               {formatDisplayDate(dueDate)}
@@ -160,7 +160,7 @@ export default function AddBillScreen({ navigation }: any) {
         </View>
 
         <View style={styles.formGroup}>
-          <Text style={styles.label}>Billing Frequency</Text>
+          <Text style={styles.label}>Repeat</Text>
           <View style={styles.frequencyGrid}>
             {['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'].map((freq) => (
               <TouchableOpacity
@@ -169,7 +169,7 @@ export default function AddBillScreen({ navigation }: any) {
                 onPress={() => setFrequency(freq)}
               >
                 <Text style={[styles.freqText, frequency === freq && styles.freqTextSelected]}>
-                  {freq}
+                  {freq[0] + freq.slice(1).toLowerCase()}
                 </Text>
               </TouchableOpacity>
             ))}
@@ -177,8 +177,9 @@ export default function AddBillScreen({ navigation }: any) {
         </View>
 
         <View style={styles.formGroup}>
-          <Text style={styles.label}>Send Reminder Days Before *</Text>
+          <Text style={styles.label}>Reminder days before *</Text>
           <TextInput
+            placeholderTextColor={colors.mutedForeground}
             style={styles.input}
             placeholder="e.g. 3"
             value={reminderDays}
@@ -188,8 +189,9 @@ export default function AddBillScreen({ navigation }: any) {
         </View>
 
         <View style={styles.formGroup}>
-          <Text style={styles.label}>Description (Optional)</Text>
+          <Text style={styles.label}>Description (optional)</Text>
           <TextInput
+            placeholderTextColor={colors.mutedForeground}
             style={[styles.input, styles.textArea]}
             placeholder="e.g. Shared apartment rent"
             value={description}
@@ -203,7 +205,7 @@ export default function AddBillScreen({ navigation }: any) {
           {loading ? (
             <ActivityIndicator color="#ffffff" />
           ) : (
-            <Text style={styles.submitBtnText}>Add Bill Reminder</Text>
+            <Text style={styles.submitBtnText}>Add due</Text>
           )}
         </TouchableOpacity>
 
@@ -279,8 +281,8 @@ export default function AddBillScreen({ navigation }: any) {
 
 const createStyles = (colors: any) =>
   StyleSheet.create({
-    container: { flex: 1, backgroundColor: colors.background },
-    content: { padding: 20, paddingBottom: 40 },
+    container: { flex: 1, backgroundColor: 'transparent' },
+    content: { paddingHorizontal: 22, paddingBottom: 40 },
     iconDisplay: { fontSize: 64, textAlign: 'center', marginVertical: 20 },
     formGroup: { marginBottom: 20 },
     label: {
@@ -291,18 +293,21 @@ const createStyles = (colors: any) =>
       fontFamily: fonts.bodyBold,
     },
     input: {
-      borderWidth: 1.5,
-      borderColor: colors.border,
+      borderWidth: 1,
+      borderColor: colors.line,
       borderRadius: 12,
-      padding: 12,
+      minHeight: 48,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
       fontSize: 15,
+      fontFamily: fonts.body,
       color: colors.foreground,
       backgroundColor: colors.card,
     },
     datePicker: {
       minHeight: 50,
-      borderWidth: 1.5,
-      borderColor: colors.border,
+      borderWidth: 1,
+      borderColor: colors.line,
       borderRadius: 12,
       paddingHorizontal: 12,
       backgroundColor: colors.card,
@@ -320,28 +325,33 @@ const createStyles = (colors: any) =>
       minWidth: 70,
       height: 44,
       borderRadius: 10,
-      borderWidth: 1.5,
-      borderColor: colors.border,
+      borderWidth: 1,
+      borderColor: colors.line,
       justifyContent: 'center',
       alignItems: 'center',
       backgroundColor: colors.card,
     },
-    freqBtnSelected: { borderColor: colors.foreground, backgroundColor: colors.muted },
+    freqBtnSelected: { borderColor: '#ffff99', backgroundColor: '#ffff99' },
     freqText: {
       fontSize: 12,
       fontWeight: '600',
       color: colors.mutedForeground,
       fontFamily: fonts.bodySemi,
     },
-    freqTextSelected: { color: colors.foreground },
+    freqTextSelected: { color: '#0f52ba' },
     submitBtn: {
-      backgroundColor: colors.foreground,
+      backgroundColor: colors.primary,
       borderRadius: 12,
       padding: 16,
       alignItems: 'center',
       marginTop: 12,
     },
-    submitBtnText: { color: colors.card, fontSize: 16, fontWeight: '700', fontFamily: fonts.bodyBold },
+    submitBtnText: {
+      color: colors.primaryForeground,
+      fontSize: 16,
+      fontWeight: '700',
+      fontFamily: fonts.bodyBold,
+    },
     modalBackdrop: {
       flex: 1,
       backgroundColor: 'rgba(15, 23, 42, 0.5)',
@@ -353,7 +363,7 @@ const createStyles = (colors: any) =>
       borderRadius: 20,
       padding: 20,
       borderWidth: 1,
-      borderColor: colors.border,
+      borderColor: colors.line,
     },
     calendarHeader: {
       flexDirection: 'row',
@@ -370,7 +380,12 @@ const createStyles = (colors: any) =>
       justifyContent: 'center',
     },
     monthButtonText: { fontSize: 20, color: colors.foreground },
-    monthTitle: { fontSize: 16, fontWeight: '700', color: colors.foreground, fontFamily: fonts.bodyBold },
+    monthTitle: {
+      fontSize: 16,
+      fontWeight: '700',
+      color: colors.foreground,
+      fontFamily: fonts.bodyBold,
+    },
     calendarGrid: { flexDirection: 'row', flexWrap: 'wrap' },
     weekday: {
       width: '14.285%',
@@ -390,5 +405,5 @@ const createStyles = (colors: any) =>
     },
     calendarDaySelected: { backgroundColor: colors.foreground },
     calendarDayText: { fontSize: 14, color: colors.foreground, fontFamily: fonts.mono },
-    calendarDayTextSelected: { color: colors.card, fontWeight: '700' },
+    calendarDayTextSelected: { color: colors.primaryForeground, fontWeight: '700' },
   })

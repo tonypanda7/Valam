@@ -1,3 +1,4 @@
+import { BLUE, YELLOW } from './theme/color'
 import { useState, useEffect } from 'react'
 import { View, Pressable, Platform, PermissionsAndroid, Switch } from 'react-native'
 import * as SecureStore from 'expo-secure-store'
@@ -13,11 +14,11 @@ import {
   useAudioPlayer,
   useAudioRecorder,
 } from 'expo-audio'
-import { Check, Wallet, Landmark, Mic, Search } from 'lucide-react-native'
+import { Check, Wallet, Landmark, Mic } from 'lucide-react-native'
 import { Entry, money, paise, Profile, request, Summary, signed } from './data'
 import { readBinary, readCsv } from './device'
 import { isBankAlert } from '../../api/src/sms/filter'
-import { Button, colors, Field, Item, Link, Note, s, T } from './ui'
+import { Button, Field, Item, Link, Note, T, useUI } from './ui'
 
 type Done = { done: (message: string) => void }
 export function useTask() {
@@ -46,6 +47,7 @@ export function Choices({
   value: string
   set: (v: string) => void
 }) {
+  const { s, colors } = useUI()
   return (
     <View style={[s.row, { flexWrap: 'wrap', marginVertical: 12 }]}>
       {items.map((v) => (
@@ -53,18 +55,31 @@ export function Choices({
           key={v}
           onPress={() => set(v)}
           style={{
-            backgroundColor: v === value ? colors.pine : colors.soft,
-            padding: 11,
-            borderRadius: 14,
+            backgroundColor: v === value ? YELLOW : colors.muted,
+            paddingHorizontal: 10,
+            minHeight: 44,
+            justifyContent: 'center',
+            alignItems: 'center',
+            flexGrow: 1,
+            borderRadius: 12,
           }}
         >
-          <T style={{ color: v === value ? 'white' : colors.ink, fontSize: 14 }}>{v}</T>
+          <T
+            style={{
+              color: v === value ? BLUE : colors.foreground,
+              fontWeight: v === value ? '600' : '300',
+              fontSize: 15,
+            }}
+          >
+            {v}
+          </T>
         </Pressable>
       ))}
     </View>
   )
 }
 export function Rows({ rows, open }: { rows: Entry[]; open?: (row: Entry) => void }) {
+  const { s } = useUI()
   const [limit, more] = useState(40)
   return rows.length ? (
     <>
@@ -183,6 +198,7 @@ export function Cash({ done, profile }: Done & { profile: Profile }) {
 type Preview = Entry & { match?: string; candidates: Entry[]; reference: string }
 type SyncState = { running: boolean; success: number; skipped: number; failed: number }
 function SmsSync({ profile }: { profile: Profile }) {
+  const { s } = useUI()
   const [daily, setDaily] = useState(false)
   useEffect(() => {
     if (Platform.OS === 'android')
@@ -308,6 +324,7 @@ export function Statement({
   profile,
   initial = 'CSV',
 }: Done & { profile: Profile; initial?: string }) {
+  const { s } = useUI()
   const [account, change] = useState(''),
     [kind, mode] = useState(initial),
     [locked, setLocked] = useState(''),
@@ -320,7 +337,8 @@ export function Statement({
       format = kind
     if (!data) {
       const result = await getDocumentAsync({
-        type: kind === 'CSV' ? ['text/csv', 'text/plain', 'application/vnd.ms-excel'] : 'application/pdf',
+        type:
+          kind === 'CSV' ? ['text/csv', 'text/plain', 'application/vnd.ms-excel'] : 'application/pdf',
       })
       if (result.canceled) return
       const file = result.assets[0]
@@ -402,7 +420,6 @@ export function Statement({
   }
   return (
     <>
-      <T style={s.title}>Bring in records.</T>
       <Choices
         items={profile.settings.documents ? ['CSV', 'PDF', 'SMS', 'Vision'] : ['CSV', 'PDF', 'SMS']}
         value={kind}
@@ -472,6 +489,7 @@ export function Activity({
   ask: boolean
   open: (r: Entry) => void
 }) {
+  const { s, colors } = useUI()
   const [query, set] = useState(''),
     [filter, select] = useState('All'),
     [expanded, expand] = useState(false),
@@ -507,8 +525,8 @@ export function Activity({
   )
   return (
     <>
-      <T style={[s.title, { marginBottom: 18 }]}>{ask ? 'Ask Valam' : 'Activity'}</T>
       <Field
+        hideLabel={ask}
         label={ask ? 'Ask about your money' : 'Search transactions'}
         value={query}
         onChangeText={(v) => {
@@ -554,6 +572,36 @@ export function Activity({
         </>
       ) : (
         <>
+          {!result && (
+            <View style={{ gap: 8, marginBottom: 28, marginTop: 13 }}>
+              {[
+                ['Spending this month', 'Food spending last month'],
+                ['இந்த மாத செலவு', 'इस महीने का खर्च'],
+              ].map((pair) => (
+                <View key={pair[0]} style={s.row}>
+                  {pair.map((q) => (
+                    <Pressable
+                      accessibilityRole="button"
+                      key={q}
+                      onPress={() => search(q)}
+                      accessibilityHint={profile.settings.ai ? 'Sarvam search' : 'Local search'}
+                      style={{
+                        backgroundColor: colors.muted,
+                        borderRadius: 12,
+                        flex: 1,
+                        minHeight: 44,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        padding: 6,
+                      }}
+                    >
+                      <T style={{ textAlign: 'center', fontSize: 13 }}>{q}</T>
+                    </Pressable>
+                  ))}
+                </View>
+              ))}
+            </View>
+          )}
           <Button
             label={pending ? 'Working…' : 'Search'}
             disabled={pending || !query}
@@ -571,7 +619,7 @@ export function Activity({
             <T style={s.sub}>Enable voice in Profile to speak a question.</T>
           )}
           <Note value={error} />
-          {result ? (
+          {result && (
             <>
               <View style={[s.card, { marginVertical: 16 }]}>
                 <T style={s.title}>{result.answer}</T>
@@ -602,18 +650,6 @@ export function Activity({
               </View>
               <Rows rows={result.rows} open={open} />
             </>
-          ) : (
-            ['Spending this month', 'இந்த மாத செலவு', 'इस महीने का खर्च', 'Food spending last month'].map(
-              (q) => (
-                <Item
-                  key={q}
-                  icon={Search}
-                  title={q}
-                  hint={profile.settings.ai ? 'Sarvam search' : 'Local search'}
-                  action={() => search(q)}
-                />
-              ),
-            )
           )}
         </>
       )}

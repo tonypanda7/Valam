@@ -15,6 +15,8 @@ type Session = {
       | 'Profile'
       | 'Daily review'
       | 'Plan'
+      | 'Limits'
+      | 'Forecast'
       | 'Search',
   ) => void
   edit: (id: string) => void

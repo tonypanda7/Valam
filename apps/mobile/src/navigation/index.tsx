@@ -7,12 +7,12 @@ import {
 } from '@react-navigation/native'
 import { createNativeStackNavigator } from '@react-navigation/native-stack'
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs'
-import { View, Text, StyleSheet, TouchableOpacity, StatusBar } from 'react-native'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { Home, ReceiptText, LayoutGrid, Settings as SettingsIcon } from 'lucide-react-native'
-import { useAuth } from '../hooks/useauth'
+import { View, Pressable, Platform, StatusBar } from 'react-native'
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
+import { createNavigationContainerRef, StackActions } from '@react-navigation/native'
+import { Heading, Backdrop, Icon, Label, layout } from '../components/Design'
+import InsightsScreen from '../screens/dashboard/InsightsScreen'
 import { useTheme } from '../theme/ThemeContext'
-import { fonts } from '../theme/color'
 import DashboardScreen from '../screens/dashboard/DashboardScreen'
 import TransactionsScreen from '../screens/transactions/TransactionsScreen'
 import AddTransactionScreen from '../screens/transactions/AddTransactionScreen'
@@ -28,69 +28,137 @@ import GoalsScreen from '../screens/goals/GoalsScreen'
 import BillsScreen from '../screens/bills/BillsScreen'
 const Stack = createNativeStackNavigator()
 const Tab = createBottomTabNavigator()
+
 const TAB_ITEMS = [
-  { name: 'Dashboard', label: 'Home', icon: Home },
-  { name: 'Transactions', label: 'Transactions', icon: ReceiptText },
-  { name: 'Budget', label: 'Budget', icon: LayoutGrid },
-  { name: 'Settings', label: 'Settings', icon: SettingsIcon },
-]
+  { name: 'Dashboard', label: 'Home', icon: 'home' },
+  { name: 'Transactions', label: 'Activity', icon: 'activity' },
+  { name: 'AddTransaction', label: 'Add entry', icon: 'add' },
+  { name: 'Insights', label: 'Insights', icon: 'insights' },
+  { name: 'Budget', label: 'Budget', icon: 'budget' },
+] as const
 
-function CustomTabBar({ state, navigation, reviewCount }: any) {
-  const { dark } = useTheme()
+export function Dock({ current, open }: { current?: string; open: (route: string) => void }) {
+  const { colors, dark } = useTheme()
   const insets = useSafeAreaInsets()
-  const barBg = dark ? '#dce3d9' : '#12392e'
-  const activePillBg = dark ? '#12392e' : '#FFFFFF'
-  const activeText = dark ? '#FFFFFF' : '#12392e'
-  const inactiveIcon = dark ? 'rgba(0, 0, 0, 0.4)' : 'rgba(255, 255, 255, 0.6)'
-
+  const web = Platform.OS === 'web'
   return (
-    <View style={[styles.tabBarWrap, { bottom: Math.max(12, insets.bottom + 6) }]}>
-      <View style={[styles.tabBar, { backgroundColor: barBg }]}>
-        {state.routes.map((route: any, index: number) => {
-          const item = TAB_ITEMS.find((t) => t.name === route.name)
-          if (!item) return null
-          const focused = state.index === index
-          const Icon = item.icon
-          return (
-            <TouchableOpacity
-              accessibilityRole="tab"
-              accessibilityLabel={item.label}
-              key={route.key}
-              onPress={() => navigation.navigate(route.name)}
-              activeOpacity={0.8}
-              style={[styles.tabBtn, focused && { backgroundColor: activePillBg,flex:1.8 }]}
-            >
-              <View>
-                <Icon
-                  size={15}
-                  strokeWidth={focused ? 2 : 2.3}
-                  color={focused ? activeText : inactiveIcon}
-                />
-                {item.name === 'Settings' && reviewCount > 0 && <View style={styles.dot} />}
-              </View>
-              {focused && <Text style={[styles.tabLabel, { color: activeText }]}>{item.label}</Text>}
-            </TouchableOpacity>
-          )
-        })}
-      </View>
+    <View
+      style={{
+        position: 'absolute',
+        left: 16,
+        right: 16,
+        bottom: 14 + insets.bottom,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-around',
+        padding: 8,
+        borderRadius: 28,
+        borderWidth: 1,
+        borderColor: 'rgba(15,82,186,.25)',
+        backgroundColor: web ? colors.glass : dark ? 'rgba(17,27,54,.97)' : 'rgba(255,255,255,.97)',
+        boxShadow: '0 10px 30px rgba(15,82,186,.16)',
+        ...(web
+          ? {
+              backdropFilter: 'blur(18px) saturate(1.6)',
+              WebkitBackdropFilter: 'blur(18px) saturate(1.6)',
+            }
+          : {}),
+      }}
+    >
+      {TAB_ITEMS.map(({ name, label, icon }) => {
+        const add = icon === 'add',
+          active = current === name
+        const color = add ? colors.primaryForeground : active ? colors.primary : colors.mutedForeground
+        return (
+          <Pressable
+            key={name}
+            accessibilityRole={add ? 'button' : 'tab'}
+            accessibilityLabel={label}
+            accessibilityState={{ selected: active }}
+            onPress={() => open(name)}
+            style={[
+              layout.center,
+              add
+                ? { width: 54, height: 54, borderRadius: 27, backgroundColor: colors.primary }
+                : { width: 58, flexShrink: 1, minHeight: 48, gap: 2 },
+            ]}
+          >
+            <Icon name={icon} color={color} />
+            {!add && (
+              <Label
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                style={{ color, fontSize: 11, lineHeight: 13, fontWeight: active ? '600' : '300' }}
+              >
+                {label}
+              </Label>
+            )}
+          </Pressable>
+        )
+      })}
     </View>
   )
 }
 
-const AppTabs = () => {
-  const { pending: reviewCount } = useAuth()
+function AppTabs() {
   return (
-    <View style={{ flex: 1 }}>
-      <Tab.Navigator
-        screenOptions={{ headerShown: false }}
-        tabBar={(props) => <CustomTabBar {...props} reviewCount={reviewCount} />}
-      >
-        <Tab.Screen name="Dashboard" component={DashboardScreen} />
-        <Tab.Screen name="Transactions" component={TransactionsScreen} />
-        <Tab.Screen name="Budget" component={BudgetScreen} />
-        <Tab.Screen name="Settings" component={SettingsScreen} />
-      </Tab.Navigator>
-    </View>
+    <Tab.Navigator
+      screenOptions={{ headerShown: false }}
+      tabBar={({ state, navigation }) => (
+        <Dock current={state.routes[state.index].name} open={(name) => navigation.navigate(name)} />
+      )}
+    >
+      <Tab.Screen name="Dashboard" component={DashboardScreen} />
+      <Tab.Screen name="Transactions" component={TransactionsScreen} />
+      <Tab.Screen name="Insights" component={InsightsScreen} />
+      <Tab.Screen name="Budget" component={BudgetScreen} />
+    </Tab.Navigator>
+  )
+}
+
+export const navigationRef = createNavigationContainerRef()
+export function openFromPanel(name: string) {
+  if (!navigationRef.isReady()) return
+  navigationRef.dispatch(
+    name === 'AddTransaction'
+      ? StackActions.push(name)
+      : StackActions.popTo('AppTabs', { screen: name }),
+  )
+}
+
+const titles: Record<string, string> = {
+  AddTransaction: 'Add entry',
+  GoalDetail: 'Goal',
+  AddGoal: 'New goal',
+  AddBill: 'Add a due',
+  Settings: 'Profile',
+  Bills: 'Dues',
+}
+function SecondaryScreen({ route, navigation, children }: any) {
+  const { colors } = useTheme()
+  if (route.name === 'AppTabs') return children
+  const showDock = !['AddTransaction', 'Review', 'AddGoal', 'AddBill', 'GoalDetail'].includes(route.name)
+  return (
+    <SafeAreaView
+      edges={['top']}
+      style={{ flex: 1, backgroundColor: route.name === 'Settings' ? colors.muted : colors.background }}
+    >
+      {route.name !== 'Settings' && <Backdrop />}
+      <View style={{ paddingTop: 24, paddingHorizontal: 22, paddingBottom: 28 }}>
+        <Heading back={() => navigation.goBack()}>{titles[route.name] ?? route.name}</Heading>
+      </View>
+      {children}
+      {showDock && (
+        <Dock
+          current={['Bills', 'Goals'].includes(route.name) ? 'Budget' : undefined}
+          open={(name) =>
+            name === 'AddTransaction'
+              ? navigation.navigate(name)
+              : navigation.popTo('AppTabs', { screen: name })
+          }
+        />
+      )}
+    </SafeAreaView>
   )
 }
 
@@ -109,31 +177,24 @@ export const Navigation = () => {
 
   return (
     <NavigationIndependentTree>
-      <NavigationContainer theme={navTheme}>
+      <NavigationContainer ref={navigationRef} theme={navTheme}>
         <StatusBar
           barStyle={dark ? 'light-content' : 'dark-content'}
           backgroundColor="transparent"
           translucent={true}
         />
         <Stack.Navigator
-          screenOptions={{
-            headerStyle: { backgroundColor: colors.card },
-            headerTitleStyle: { color: colors.foreground, fontFamily: fonts.bodyBold },
-            headerTintColor: colors.foreground,
-            contentStyle: { backgroundColor: colors.background },
-          }}
+          screenOptions={{ headerShown: false }}
+          screenLayout={(props) => <SecondaryScreen {...props} />}
         >
-          <Stack.Screen name="AppTabs" component={AppTabs} options={{ headerShown: false }} />
-          <Stack.Screen
-            name="AddTransaction"
-            component={AddTransactionScreen}
-            options={{ title: 'Add Transaction' }}
-          />
-          <Stack.Screen name="GoalDetail" component={GoalDetailScreen} options={{ title: 'Goal' }} />
-          <Stack.Screen name="AddGoal" component={AddGoalScreen} options={{ title: 'New Goal' }} />
-          <Stack.Screen name="AddBill" component={AddBillScreen} options={{ title: 'New Bill' }} />
-          <Stack.Screen name="Accounts" component={AccountsScreen} options={{ title: 'Accounts' }} />
-          <Stack.Screen name="Review" component={ReviewScreen} options={{ headerShown: false }} />
+          <Stack.Screen name="AppTabs" component={AppTabs} />
+          <Stack.Screen name="Settings" component={SettingsScreen} />
+          <Stack.Screen name="AddTransaction" component={AddTransactionScreen} />
+          <Stack.Screen name="GoalDetail" component={GoalDetailScreen} />
+          <Stack.Screen name="AddGoal" component={AddGoalScreen} />
+          <Stack.Screen name="AddBill" component={AddBillScreen} />
+          <Stack.Screen name="Accounts" component={AccountsScreen} />
+          <Stack.Screen name="Review" component={ReviewScreen} />
           <Stack.Screen name="Goals" component={GoalsScreen} />
           <Stack.Screen name="Bills" component={BillsScreen} />
         </Stack.Navigator>
@@ -141,38 +202,3 @@ export const Navigation = () => {
     </NavigationIndependentTree>
   )
 }
-
-const styles = StyleSheet.create({
-  loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  tabBarWrap: { position: 'absolute', left: 12, right: 12 },
-  tabBar: {
-    flexDirection: 'row',
-    borderRadius: 20,
-    padding: 6,
-    gap: 4,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.2,
-    shadowRadius: 10,
-    elevation: 8,
-  },
-  tabBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 10,
-    borderRadius: 14,
-  },
-  tabLabel: { fontSize: 11, fontFamily: fonts.bodySemi },
-  dot: {
-    position: 'absolute',
-    top: -3,
-    right: -5,
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-    backgroundColor: '#dca668',
-  },
-})

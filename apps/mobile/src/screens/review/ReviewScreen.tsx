@@ -1,22 +1,15 @@
 import React, { useState, useCallback } from 'react'
-import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  TouchableOpacity,
-  Alert,
-  ActivityIndicator,
-} from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import { View, ScrollView, Pressable, ActivityIndicator, Alert } from 'react-native'
 import { useFocusEffect } from '@react-navigation/native'
-import { ChevronLeft, Sparkles, ArrowUpRight, ArrowDownLeft } from 'lucide-react-native'
 import { useTheme } from '../../theme/ThemeContext'
-import { fonts, PINE, GREEN } from '../../theme/color'
+import { BLUE, YELLOW } from '../../theme/color'
+import { Label, Hero, layout } from '../../components/Design'
+import { Button } from '../../ui'
+import { money } from '../../data'
 import { reviewAPI } from '../../services/api'
 import { CATEGORY_META, REVIEW_CATEGORIES } from '../../theme/categories'
 
-export default function ReviewScreen({ navigation }: any) {
+export default function ReviewScreen() {
   const { colors } = useTheme()
   const [loading, setLoading] = useState(true)
   const [queue, setQueue] = useState<any[]>([])
@@ -62,256 +55,84 @@ export default function ReviewScreen({ navigation }: any) {
     }
   }
 
-  if (loading && queue.length === 0) {
-    return (
-      <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }} edges={['top']}>
-        <View style={[styles.loader, { backgroundColor: colors.background }]}>
-          <ActivityIndicator size="large" color={PINE} />
-        </View>
-      </SafeAreaView>
-    )
-  }
-
+  if (loading && !queue.length) return <ActivityIndicator color={colors.primary} />
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }} edges={['top']}>
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-        <View style={styles.header}>
-          <TouchableOpacity
-            onPress={() => navigation.goBack()}
-            style={[styles.backBtn, { backgroundColor: colors.card, borderColor: colors.border }]}
-          >
-            <ChevronLeft size={18} color={colors.foreground} />
-          </TouchableOpacity>
-          <View>
-            <Text style={[styles.titleLg, { color: colors.foreground, fontFamily: fonts.display }]}>
-              AI Review
-            </Text>
-            <Text
-              style={[
-                styles.caption,
-                { color: colors.mutedForeground, marginTop: 1, fontFamily: fonts.body },
-              ]}
-            >
-              Transactions needing your input
-            </Text>
-          </View>
-        </View>
-
-        {queue.length === 0 ? (
-          <View style={{ alignItems: 'center', paddingVertical: 60 }}>
-            <View style={[styles.doneIconWrap, { backgroundColor: GREEN + '18' }]}>
-              <Sparkles size={28} color={GREEN} />
+    <ScrollView contentContainerStyle={{ gap: 28, paddingHorizontal: 22, paddingBottom: 80 }}>
+      {!queue.length && <Hero label="Queue" value="All caught up" />}
+      {queue.map((tx) => {
+        const active = selected[tx.id],
+          submitting = submittingId === tx.id
+        const date = new Date(tx.dateTime).toLocaleDateString('en-IN', {
+          day: 'numeric',
+          month: 'short',
+          ...(tx.hasTime ? { hour: 'numeric', minute: '2-digit' } : {}),
+        })
+        return (
+          <View key={tx.id} style={[layout.card, { backgroundColor: colors.muted }]}>
+            <View style={layout.row}>
+              <Label kind="heading" style={{ flex: 1 }}>
+                {tx.description}
+              </Label>
+              <Label kind="bold">
+                {tx.type === 'INCOME' ? '+' : '−'}
+                {money(tx.amount)}
+              </Label>
             </View>
-            <Text style={[styles.bodyBold, { color: colors.foreground, fontFamily: fonts.bodySemi }]}>
-              All caught up!
-            </Text>
-            <Text
-              style={[
-                styles.caption,
-                { color: colors.mutedForeground, marginTop: 4, fontFamily: fonts.body },
-              ]}
-            >
-              No pending transactions to review
-            </Text>
-          </View>
-        ) : (
-          queue.map((tx) => {
-            const isIncome = tx.type === 'INCOME'
-            const isSubmitting = submittingId === tx.id
-            const activeCat = selected[tx.id]
-            const dateLabel = new Date(tx.dateTime).toLocaleDateString('en-IN', {
-              day: 'numeric',
-              month: 'short',
-              ...(tx.hasTime ? ({ hour: 'numeric', minute: '2-digit' } as const) : {}),
-            })
-            return (
-              <View
-                key={tx.id}
-                style={[styles.card, { backgroundColor: colors.card, borderColor: PINE + '30' }]}
-              >
-                <View style={styles.cardTop}>
-                  <View style={{ flex: 1 }}>
-                    <Text
-                      style={[styles.bodyBold, { color: colors.foreground, fontFamily: fonts.bodySemi }]}
-                    >
-                      {tx.description}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.caption,
-                        { color: colors.mutedForeground, marginTop: 2, fontFamily: fonts.body },
-                      ]}
-                    >
-                      {tx.bankAccount?.bankName ?? 'Unknown account'} · {dateLabel}
-                    </Text>
-                    {tx.reviewReason && (
-                      <Text
-                        style={[
-                          styles.caption,
-                          { color: PINE, marginTop: 4, fontFamily: fonts.bodyMedium },
-                        ]}
-                      >
-                        {tx.reviewReason}
-                      </Text>
-                    )}
-                  </View>
-                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                    {isIncome ? (
-                      <ArrowDownLeft size={13} color={GREEN} />
-                    ) : (
-                      <ArrowUpRight size={13} color={colors.foreground} />
-                    )}
-                    <Text
-                      style={[
-                        styles.monoSm,
-                        {
-                          color: isIncome ? GREEN : colors.foreground,
-                          fontFamily: fonts.monoSemi,
-                          marginLeft: 2,
-                        },
-                      ]}
-                    >
-                      {isIncome ? '+' : '−'} ₹
-                      {(Math.abs(tx.amount) / 100).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                    </Text>
-                  </View>
-                </View>
-
-                <Text
+            <Label kind="small">
+              {tx.bankAccount?.bankName} · {date}
+            </Label>
+            {!!tx.reviewReason && <Label kind="small">{tx.reviewReason}</Label>}
+            <Label kind="small">Pick a category</Label>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              {REVIEW_CATEGORIES.map((cat) => (
+                <Pressable
+                  key={cat}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active === cat }}
+                  onPress={() => setSelected((p) => ({ ...p, [tx.id]: cat }))}
                   style={[
-                    styles.labelCaps,
-                    { color: colors.mutedForeground, marginBottom: 8, fontFamily: fonts.bodyBold },
+                    layout.button,
+                    { paddingHorizontal: 12, backgroundColor: active === cat ? YELLOW : colors.card },
                   ]}
                 >
-                  SELECT CATEGORY
-                </Text>
-                <View style={styles.chipsRow}>
-                  {REVIEW_CATEGORIES.map((cat) => {
-                    const active = activeCat === cat
-                    const meta = CATEGORY_META[cat]
-                    return (
-                      <TouchableOpacity
-                        key={cat}
-                        onPress={() => setSelected((p) => ({ ...p, [tx.id]: cat }))}
-                        style={[
-                          styles.chip,
-                          { backgroundColor: active ? colors.foreground : colors.muted },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.chipText,
-                            {
-                              color: active ? colors.card : colors.mutedForeground,
-                              fontFamily: fonts.bodySemi,
-                            },
-                          ]}
-                        >
-                          {meta.label}
-                        </Text>
-                      </TouchableOpacity>
-                    )
-                  })}
-                </View>
-
-                <TouchableOpacity
-                  onPress={() => setApplyToAll((p) => ({ ...p, [tx.id]: !p[tx.id] }))}
-                  style={styles.applyAllRow}
-                  activeOpacity={0.7}
-                >
-                  <View
-                    style={[
-                      styles.checkbox,
-                      {
-                        borderColor: colors.border,
-                        backgroundColor: applyToAll[tx.id] ? colors.foreground : 'transparent',
-                      },
-                    ]}
-                  />
-                  <Text
-                    style={[
-                      styles.caption,
-                      { color: colors.mutedForeground, marginLeft: 8, flex: 1, fontFamily: fonts.body },
-                    ]}
-                  >
-                    Apply to similar transactions from this merchant
-                  </Text>
-                </TouchableOpacity>
-
-                <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
-                  <TouchableOpacity
-                    onPress={() => handleConfirm(tx)}
-                    disabled={!activeCat || isSubmitting}
-                    style={[
-                      styles.primaryBtn,
-                      { flex: 1, backgroundColor: colors.foreground, opacity: activeCat ? 1 : 0.4 },
-                    ]}
-                  >
-                    {isSubmitting ? (
-                      <ActivityIndicator size="small" color={colors.card} />
-                    ) : (
-                      <Text style={[styles.chipText, { color: colors.card, fontFamily: fonts.bodyBold }]}>
-                        Confirm
-                      </Text>
-                    )}
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    onPress={() => dismiss(tx.id)}
-                    style={[styles.primaryBtn, { flex: 1, backgroundColor: colors.muted }]}
-                  >
-                    <Text
-                      style={[styles.chipText, { color: colors.foreground, fontFamily: fonts.bodyBold }]}
-                    >
-                      Skip
-                    </Text>
-                  </TouchableOpacity>
-                </View>
+                  <Label style={active === cat && { color: BLUE, fontWeight: '600' }}>
+                    {CATEGORY_META[cat].label}
+                  </Label>
+                </Pressable>
+              ))}
+            </View>
+            <Pressable
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: !!applyToAll[tx.id] }}
+              onPress={() => setApplyToAll((p) => ({ ...p, [tx.id]: !p[tx.id] }))}
+              style={layout.row}
+            >
+              <View
+                style={[
+                  layout.center,
+                  { width: 22, height: 22, borderRadius: 6, borderWidth: 1, borderColor: colors.line },
+                ]}
+              >
+                {applyToAll[tx.id] && <Label>✓</Label>}
               </View>
-            )
-          })
-        )}
-      </ScrollView>
-    </SafeAreaView>
+              <Label kind="small" style={{ flex: 1 }}>
+                Apply to similar transactions from this merchant
+              </Label>
+            </Pressable>
+            <Button
+              label={submitting ? 'Saving…' : 'Confirm'}
+              action={() => handleConfirm(tx)}
+              disabled={!active || submitting}
+            />
+            <Pressable
+              style={[layout.button, { backgroundColor: colors.card }]}
+              onPress={() => dismiss(tx.id)}
+            >
+              <Label>Skip</Label>
+            </Pressable>
+          </View>
+        )
+      })}
+    </ScrollView>
   )
 }
-
-const styles = StyleSheet.create({
-  loader: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  scrollContent: { padding: 16, paddingBottom: 32 },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 20 },
-  backBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  doneIconWrap: {
-    width: 64,
-    height: 64,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 12,
-  },
-  card: { borderWidth: 1, borderRadius: 16, padding: 16, marginBottom: 12 },
-  cardTop: { flexDirection: 'row', justifyContent: 'space-between', gap: 8, marginBottom: 10 },
-  chipsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 12 },
-  chip: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 10 },
-  chipText: { fontSize: 12 },
-  applyAllRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 8,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: 'rgba(128,128,128,0.2)',
-  },
-  checkbox: { width: 16, height: 16, borderRadius: 4, borderWidth: 1.5 },
-  primaryBtn: { borderRadius: 14, paddingVertical: 12, alignItems: 'center' },
-  titleLg: { fontSize: 24 },
-  bodyBold: { fontSize: 14 },
-  caption: { fontSize: 12 },
-  labelCaps: { fontSize: 10, letterSpacing: 1.2 },
-  monoSm: { fontSize: 13 },
-})

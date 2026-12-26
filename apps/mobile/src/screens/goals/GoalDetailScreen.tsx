@@ -104,7 +104,7 @@ export default function GoalDetailScreen({ route, navigation }: any) {
   if (loading && !goal) {
     return (
       <View style={styles.loader}>
-        <ActivityIndicator size="large" color="#407665" />
+        <ActivityIndicator size="large" color={colors.primary} />
       </View>
     )
   }
@@ -114,7 +114,7 @@ export default function GoalDetailScreen({ route, navigation }: any) {
 
   return (
     <KeyboardAvoidingView
-      style={{ flex: 1, backgroundColor: colors.background }}
+      style={{ flex: 1, backgroundColor: 'transparent' }}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
       <ScrollView
@@ -132,7 +132,7 @@ export default function GoalDetailScreen({ route, navigation }: any) {
               <View
                 style={[
                   styles.progressBarFill,
-                  { width: `${progress}%`, backgroundColor: progress === 100 ? '#10b981' : '#407665' },
+                  { width: `${progress}%`, backgroundColor: colors.primary },
                 ]}
               />
             </View>
@@ -149,7 +149,7 @@ export default function GoalDetailScreen({ route, navigation }: any) {
 
         {/* Insights Section */}
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>Insights & Strategy</Text>
+          <Text style={styles.cardTitle}>Insights</Text>
           <View style={styles.insightGrid}>
             <View style={styles.insightItem}>
               <Text style={styles.insightLabel}>Status</Text>
@@ -159,10 +159,12 @@ export default function GoalDetailScreen({ route, navigation }: any) {
                   {
                     color:
                       insights.status === 'ON_TRACK' || insights.status === 'COMPLETED'
-                        ? '#10b981'
-                        : insights.status === 'BEHIND'
-                          ? '#b37b30'
-                          : '#ef4444',
+                        ? colors.primary
+                        : insights.status === 'NO_DEADLINE'
+                          ? colors.mutedForeground
+                          : insights.status === 'BEHIND'
+                            ? '#b37b30'
+                            : '#ef4444',
                   },
                 ]}
               >
@@ -197,8 +199,9 @@ export default function GoalDetailScreen({ route, navigation }: any) {
         {/* Contribution Form */}
         {!goal?.isCompleted && (
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>Add Savings</Text>
+            <Text style={styles.cardTitle}>Add savings</Text>
             <TextInput
+              placeholderTextColor={colors.mutedForeground}
               style={styles.input}
               placeholder="Amount (₹) e.g. 500"
               value={contributeAmount}
@@ -206,17 +209,14 @@ export default function GoalDetailScreen({ route, navigation }: any) {
               keyboardType="numeric"
             />
             <TextInput
+              placeholderTextColor={colors.mutedForeground}
               style={styles.input}
               placeholder="Note (optional) e.g. Monthly transfer"
               value={contributeNote}
               onChangeText={setContributeNote}
             />
             <TouchableOpacity style={styles.btn} onPress={handleContribute} disabled={submitting}>
-              {submitting ? (
-                <ActivityIndicator color="#fff" />
-              ) : (
-                <Text style={styles.btnText}>Contribute to Goal</Text>
-              )}
+              {submitting ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnText}>Add</Text>}
             </TouchableOpacity>
           </View>
         )}
@@ -241,7 +241,7 @@ export default function GoalDetailScreen({ route, navigation }: any) {
 
         {/* Delete button */}
         <TouchableOpacity style={styles.deleteBtn} onPress={handleDelete}>
-          <Text style={styles.deleteBtnText}>Delete Saving Goal</Text>
+          <Text style={styles.deleteBtnText}>Delete goal</Text>
         </TouchableOpacity>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -250,23 +250,16 @@ export default function GoalDetailScreen({ route, navigation }: any) {
 
 const createStyles = (colors: any) =>
   StyleSheet.create({
-    container: { flex: 1, backgroundColor: colors.background },
-    content: { padding: 16, paddingBottom: 40, gap: 16 },
+    container: { flex: 1, backgroundColor: 'transparent' },
+    content: { paddingHorizontal: 22, paddingBottom: 40, gap: 28 },
     loader: {
       flex: 1,
       justifyContent: 'center',
       alignItems: 'center',
-      backgroundColor: colors.background,
+      backgroundColor: 'transparent',
     },
-    headerCard: {
-      backgroundColor: colors.card,
-      borderRadius: 20,
-      padding: 24,
-      borderWidth: 1,
-      borderColor: colors.border,
-      alignItems: 'center',
-    },
-    emoji: { fontSize: 64, marginBottom: 12 },
+    headerCard: { backgroundColor: colors.muted, borderRadius: 22, padding: 18, alignItems: 'center' },
+    emoji: { fontSize: 32, marginBottom: 12 },
     name: {
       fontSize: 22,
       fontWeight: '700',
@@ -308,13 +301,7 @@ const createStyles = (colors: any) =>
       fontWeight: '500',
       fontFamily: fonts.mono,
     },
-    card: {
-      backgroundColor: colors.card,
-      borderRadius: 16,
-      padding: 16,
-      borderWidth: 1,
-      borderColor: colors.border,
-    },
+    card: { backgroundColor: colors.muted, borderRadius: 22, padding: 18 },
     cardTitle: {
       fontSize: 16,
       fontWeight: '700',
@@ -325,11 +312,9 @@ const createStyles = (colors: any) =>
     insightGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
     insightItem: {
       width: '47%',
-      backgroundColor: colors.muted,
+      backgroundColor: colors.card,
       borderRadius: 12,
       padding: 12,
-      borderWidth: 1,
-      borderColor: colors.border,
     },
     insightLabel: {
       fontSize: 11,
@@ -347,17 +332,25 @@ const createStyles = (colors: any) =>
     },
     insightValueAmount: { fontSize: 15, fontWeight: '700' },
     input: {
-      borderWidth: 1.5,
-      borderColor: colors.border,
+      borderWidth: 1,
+      borderColor: colors.line,
       borderRadius: 12,
-      padding: 12,
+      minHeight: 48,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
       fontSize: 15,
+      fontFamily: fonts.body,
       marginBottom: 12,
       backgroundColor: colors.card,
       color: colors.foreground,
     },
-    btn: { backgroundColor: colors.foreground, borderRadius: 12, padding: 14, alignItems: 'center' },
-    btnText: { color: colors.card, fontSize: 15, fontWeight: '600', fontFamily: fonts.bodyBold },
+    btn: { backgroundColor: colors.primary, borderRadius: 12, padding: 14, alignItems: 'center' },
+    btnText: {
+      color: colors.primaryForeground,
+      fontSize: 15,
+      fontWeight: '600',
+      fontFamily: fonts.bodyBold,
+    },
     historyRow: {
       flexDirection: 'row',
       justifyContent: 'space-between',
@@ -387,7 +380,7 @@ const createStyles = (colors: any) =>
       backgroundColor: colors.muted,
       borderRadius: 12,
       borderWidth: 1,
-      borderColor: colors.border,
+      borderColor: colors.line,
     },
     deleteBtnText: { color: '#ef4444', fontSize: 15, fontWeight: '700', fontFamily: fonts.bodyBold },
   })

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { TextInput, View, Pressable, Platform } from 'react-native'
 import { Bell, Check, ChevronDown, ChevronUp } from 'lucide-react-native'
-import { Button, colors, Header, Link, Note, s, T, type } from './ui'
+import { Button, Header, Link, Note, T, useUI } from './ui'
 import { displayTime, Profile, request } from './data'
 import { remind } from './device'
 
@@ -19,6 +19,7 @@ function Unit({
   max: number
   min: number
 }) {
+  const { s, colors } = useUI()
   const move = (delta: number) => {
     const n = Number(value) + delta
     set(pad(n > max ? min : n < min ? max : n))
@@ -26,7 +27,7 @@ function Unit({
   return (
     <View style={{ alignItems: 'center', flex: 1 }}>
       <Pressable accessibilityLabel={`Increase ${name}`} onPress={() => move(1)} style={{ padding: 11 }}>
-        <ChevronUp color={colors.pine} />
+        <ChevronUp color={colors.primary} />
       </Pressable>
       <TextInput
         accessibilityLabel={name}
@@ -43,16 +44,20 @@ function Unit({
           height: 94,
           padding: 0,
           textAlign: 'center',
-          fontFamily: type.bold,
+          fontWeight: '600',
           fontVariant: ['tabular-nums'],
           fontSize: 47,
-          color: colors.ink,
-          backgroundColor: colors.soft,
+          color: colors.foreground,
+          backgroundColor: colors.muted,
           borderRadius: 20,
         }}
       />
-      <Pressable accessibilityLabel={`Decrease ${name}`} onPress={() => move(-1)} style={{ padding: 11 }}>
-        <ChevronDown color={colors.pine} />
+      <Pressable
+        accessibilityLabel={`Decrease ${name}`}
+        onPress={() => move(-1)}
+        style={{ padding: 11 }}
+      >
+        <ChevronDown color={colors.primary} />
       </Pressable>
       <T style={[s.sub, { fontSize: 11, letterSpacing: 1.5 }]}>{name.toUpperCase()}</T>
     </View>
@@ -68,6 +73,7 @@ export function ReviewClock({
   done: (profile: Profile, notice: string) => void
   back: () => void
 }) {
+  const { s, colors } = useUI()
   const [hh, mm] = (profile.reviewTime || '20:00').split(':').map(Number)
   const [hour, setHour] = useState(pad(hh % 12 || 12))
   const [minute, setMinute] = useState(pad(mm))
@@ -114,7 +120,7 @@ export function ReviewClock({
               accessibilityState={{ selected: p === period }}
               onPress={() => setPeriod(p)}
               style={{
-                backgroundColor: p === period ? colors.pine : colors.soft,
+                backgroundColor: p === period ? '#ffff99' : colors.muted,
                 width: 57,
                 borderRadius: 13,
                 height: 44,
@@ -122,13 +128,13 @@ export function ReviewClock({
                 justifyContent: 'center',
               }}
             >
-              <T style={[s.bold, { color: p === period ? 'white' : colors.ink }]}>{p}</T>
+              <T style={[s.bold, { color: p === period ? '#0f52ba' : colors.foreground }]}>{p}</T>
             </Pressable>
           ))}
         </View>
       </View>
       <View style={[s.card, s.row]}>
-        <Bell color={colors.pine} size={20} />
+        <Bell color={colors.primary} size={20} />
         <View style={{ flex: 1 }}>
           <T style={s.bold}>
             {valid ? `Every day at ${displayTime(time)}` : 'Use 01–12 hours and 00–59 minutes'}

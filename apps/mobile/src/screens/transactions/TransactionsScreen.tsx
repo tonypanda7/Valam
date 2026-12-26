@@ -1,27 +1,17 @@
-import React, { useState, useCallback } from 'react'
-import {
-  View,
-  Text,
-  SectionList,
-  StyleSheet,
-  TouchableOpacity,
-  Alert,
-  ActivityIndicator,
-} from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import React, { useContext, useState, useCallback } from 'react'
+import { View, TextInput, FlatList, Alert, ActivityIndicator } from 'react-native'
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useFocusEffect } from '@react-navigation/native'
-import { RefreshCw, Plus } from 'lucide-react-native'
+import { Action, Backdrop, Heading, Label, LedgerView, Pills, layout } from '../../components/Design'
 import { transactionAPI } from '../../services/api'
 import { useAuth } from '../../hooks/useauth'
 import { useTheme } from '../../theme/ThemeContext'
-import { fonts, PINE } from '../../theme/color'
-import TransactionCard from '../../components/TransactionCard'
-import EmptyState from '../../components/EmptyState'
+import TransactionCard, { payment } from '../../components/TransactionCard'
 import TransactionDetailModal from '../../components/TransactionDetailModal'
 
 type DateFilter = 'all' | '10' | '30'
 
-export default function TransactionsScreen({ navigation }: any) {
+export default function TransactionsScreen() {
   const { colors } = useTheme()
   const [transactions, setTransactions] = useState<any[]>([])
   const [page, setPage] = useState(1)
@@ -85,144 +75,90 @@ export default function TransactionsScreen({ navigation }: any) {
     if (hasMore && !loading) fetchTransactions(page + 1)
   }
 
-  const groupTransactionsByMonth = (txs: any[]) => {
-    const sectionsMap: { [key: string]: any[] } = {}
-    txs.forEach((tx) => {
-      const date = tx.dateTime ? new Date(tx.dateTime) : null
-      const monthYear =
-        date && !isNaN(date.getTime())
-          ? date.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
-          : 'Unspecified Date'
-
-      if (!sectionsMap[monthYear]) {
-        sectionsMap[monthYear] = []
-      }
-      sectionsMap[monthYear].push(tx)
-    })
-
-    return Object.keys(sectionsMap).map((title) => ({
-      title,
-      data: sectionsMap[title],
-    }))
-  }
-
-  const groupedSections = groupTransactionsByMonth(transactions)
+  const data = useContext(LedgerView)
+  const { bottom } = useSafeAreaInsets()
+  const [query, setQuery] = useState('')
+  const term = query.trim().toLowerCase()
+  const visible =
+    term && data
+      ? data.rows
+          .filter(
+            (r) =>
+              (filter === 'all' || Date.parse(r.recordedAt) >= Date.now() - Number(filter) * 86400000) &&
+              [r.merchant, r.category, r.source, r.reference, r.note, r.day]
+                .join(' ')
+                .toLowerCase()
+                .includes(term),
+          )
+          .map((r) => ({ ...payment(r, data.accounts), source: r.source }))
+      : transactions
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }} edges={['top']}>
-      <View style={[styles.container, { backgroundColor: colors.background }]}>
-        <SectionList
-          sections={groupedSections}
-          keyExtractor={(item: any) => item.id}
-          refreshing={loading && page === 1}
-          onRefresh={() => fetchTransactions(1, true)}
-          onEndReached={loadMore}
-          onEndReachedThreshold={0.3}
-          contentContainerStyle={styles.listContent}
-          showsVerticalScrollIndicator={false}
-          ListHeaderComponent={
-            <View style={{ marginBottom: 8 }}>
-              <View style={styles.header}>
-                <Text style={[styles.display, { color: colors.foreground, fontFamily: fonts.display }]}>
-                  Transactions
-                </Text>
-                <View style={{ flexDirection: 'row', gap: 8 }}>
-                  <TouchableOpacity
-                    style={[styles.pillBtn, { backgroundColor: colors.card, borderColor: colors.border }]}
-                    onPress={() => navigation.navigate('AddTransaction')}
-                    activeOpacity={0.8}
-                  >
-                    <Plus size={14} color={colors.mutedForeground} />
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[styles.pillBtn, { backgroundColor: colors.card, borderColor: colors.border }]}
-                    onPress={handleManualSync}
-                    activeOpacity={0.8}
-                  >
-                    <RefreshCw size={13} color={colors.mutedForeground} />
-                    <Text
-                      style={[styles.pillText, { color: colors.mutedForeground, fontFamily: fonts.body }]}
-                    >
-                      Sync SMS
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-
-              <TouchableOpacity
-                style={{ alignSelf: 'flex-start', paddingBottom: 10 }}
-                onPress={() => tools('Search')}
-              >
-                <Text style={{ fontFamily: fonts.bodySemi, color: colors.foreground }}>
-                  Search & filters
-                </Text>
-              </TouchableOpacity>
-              {/* Filter Pills */}
-              <View style={styles.filterRow}>
-                {(['all', '10', '30'] as const).map((f) => (
-                  <TouchableOpacity
-                    key={f}
-                    style={[
-                      styles.filterPill,
-                      {
-                        backgroundColor: filter === f ? colors.foreground : colors.card,
-                        borderColor: colors.border,
-                      },
-                    ]}
-                    onPress={() => setFilter(f)}
-                    activeOpacity={0.8}
-                  >
-                    <Text
-                      style={[
-                        styles.filterPillText,
-                        {
-                          color: filter === f ? colors.card : colors.mutedForeground,
-                          fontFamily: filter === f ? fonts.bodyBold : fonts.body,
-                        },
-                      ]}
-                    >
-                      {f === 'all' ? 'All' : f === '10' ? 'Last 10 Days' : 'Last 30 Days'}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </View>
-          }
-          ListEmptyComponent={
-            !loading ? (
-              <EmptyState
-                icon="💸"
-                title="No transactions found"
-                message="Configure SMS Sync or add transactions manually to start tracking your finances."
-              />
-            ) : null
-          }
-          renderSectionHeader={({ section: { title } }) => (
-            <View style={[styles.sectionHeader, { backgroundColor: colors.background }]}>
-              <Text
-                style={[
-                  styles.sectionHeaderTitle,
-                  { color: colors.mutedForeground, fontFamily: fonts.bodyBold },
-                ]}
-              >
-                {title.toUpperCase()}
-              </Text>
-            </View>
-          )}
-          renderItem={({ item }: any) => (
-            <TransactionCard
-              transaction={item}
-              onDelete={item.source === 'Cash' ? handleDelete : undefined}
-              onPress={setSelectedTx}
+    <SafeAreaView style={{ flex: 1 }} edges={['top']}>
+      <Backdrop />
+      <FlatList
+        data={visible}
+        keyExtractor={(item) => item.id}
+        refreshing={loading && page === 1}
+        onRefresh={() => fetchTransactions(1, true)}
+        onEndReached={term ? undefined : loadMore}
+        onEndReachedThreshold={0.3}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ paddingTop: 24, paddingHorizontal: 22, paddingBottom: 120 + bottom }}
+        showsVerticalScrollIndicator={false}
+        ListHeaderComponent={
+          <View style={{ gap: 28, marginBottom: 28 }}>
+            <Heading>Activity</Heading>
+            <TextInput
+              accessibilityLabel="Search payments"
+              placeholder="Search payments"
+              value={query}
+              onChangeText={setQuery}
+              clearButtonMode="while-editing"
+              returnKeyType="search"
+              placeholderTextColor={colors.foreground + '88'}
+              style={[
+                layout.input,
+                { color: colors.foreground, borderColor: colors.line, backgroundColor: colors.card },
+              ]}
             />
-          )}
-          ListFooterComponent={
-            loading && page > 1 ? (
-              <ActivityIndicator style={styles.footerLoader} size="small" color={PINE} />
-            ) : null
-          }
-        />
-      </View>
+            {term !== '' && (
+              <View style={[layout.row, { marginVertical: -18 }]}>
+                <Action onPress={() => tools('Search')}>Search &amp; filters</Action>
+                <Action onPress={handleManualSync}>Sync SMS</Action>
+              </View>
+            )}
+            <Pills
+              items={['all', '10', '30'] as const}
+              selected={filter}
+              onSelect={setFilter}
+              format={(v) => (v === 'all' ? 'All' : v + ' days')}
+            />
+          </View>
+        }
+        ListEmptyComponent={
+          !loading ? (
+            <Label kind="small">
+              {term ? 'No matching payments.' : 'No payments yet. Add an entry or sync SMS.'}
+            </Label>
+          ) : null
+        }
+        ItemSeparatorComponent={() => <View style={{ height: 4 }} />}
+        renderItem={({ item }) => (
+          <TransactionCard
+            transaction={item}
+            onDelete={item.source === 'Cash' ? handleDelete : undefined}
+            onPress={setSelectedTx}
+          />
+        )}
+        ListFooterComponent={
+          <View style={layout.row}>
+            {loading && page > 1 && <ActivityIndicator color={colors.primary} />}
+            {!term && <Action onPress={() => tools('Search')}>Search &amp; filters</Action>}
+            {!term && <Action onPress={handleManualSync}>Sync SMS</Action>}
+          </View>
+        }
+      />
       <TransactionDetailModal
         visible={!!selectedTx}
         transaction={selectedTx}
@@ -241,30 +177,3 @@ export default function TransactionsScreen({ navigation }: any) {
     </SafeAreaView>
   )
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1 },
-  listContent: { padding: 16, paddingBottom: 100 },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: 12,
-  },
-  display: { fontSize: 26 },
-  pillBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-  },
-  pillText: { fontSize: 12, marginLeft: 4 },
-  footerLoader: { padding: 16 },
-  filterRow: { flexDirection: 'row', gap: 8, marginTop: 4, marginBottom: 8 },
-  filterPill: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20, borderWidth: 1 },
-  filterPillText: { fontSize: 11 },
-  sectionHeader: { paddingVertical: 10, paddingHorizontal: 4, marginTop: 12, marginBottom: 4 },
-  sectionHeaderTitle: { fontSize: 11, letterSpacing: 1 },
-})
